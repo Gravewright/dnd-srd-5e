@@ -1,42 +1,40 @@
 # DnD 5e SRD
 
-Sistema de quinta edição para o Gravewright VTT, com escolha entre **2014 / SRD 5.1** e **2024 / SRD 5.2.1**. **0.2.2 Alpha**.
+Sistema de quinta edição para o Gravewright VTT, com escolha entre **2014 / SRD 5.1** e **2024 / SRD 5.2.1**. **0.2.3 Alpha**.
 
-[English](README.md) · [Marketplace 0.2.2](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.2.2) · [Baixar ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.2.2) · [Notas da release](docs/releases/0.2.2.md) · [Automações e limites](AUTOMATION.md) · [Reportar problema](https://github.com/Gravewright/dnd-srd-5e/issues)
+[English](README.md) · [Marketplace 0.2.3](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.2.3) · [Baixar ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.2.3) · [Notas da release](docs/releases/0.2.3.md) · [Automações e limites](AUTOMATION.md) · [Reportar problema](https://github.com/Gravewright/dnd-srd-5e/issues)
 
 A ficha Noturno combina fundo escuro, tipografia em marfim, molduras douradas e um cabeçalho ilustrado. Inclui fichas próprias de personagem, monstro e 11 tipos de itens, salvamento automático e compêndios licenciados separados por edição. Este projeto adapta o framework legado Gravewright 5e SRD 0.3.1; o nome público atual é **DnD 5e SRD**.
 
 Projeto independente, sem afiliação ou endosso da Wizards of the Coast. Não inclui artes oficiais, livros ou conteúdo premium.
 
-A versão 0.2.2 agrupa os 22 pacotes de compêndio em uma pasta **DnD 5e SRD** no VTT 0.3.8, com uma subpasta por edição; hosts anteriores mantêm a lista sem pastas. Também corrige automações conferidas com o SRD oficial, como CA pela Destreza, PV pela Constituição, itens de proteção e o estilo de luta Defesa. A iniciativa usa lotes nativos no VTT 0.3.8 e reduz trabalho repetido do tracker e das fichas em hosts anteriores. O pacote mantém 317 monstros do SRD 5.1 e 330 do SRD 5.2.1 e permite aos jogadores copiar itens legíveis dos compêndios para fichas editáveis. As permissões de leitura do servidor continuam válidas; importações para a biblioteca e Efeitos continuam exclusivas do mestre.
+A versão 0.2.3 acrescenta criação guiada e evolução de personagens, atividades de itens com aplicação por alvo, presets de condições e efeitos na janela Condições do token e uma edição de regras para a mesa inteira. Os 22 pacotes de compêndio continuam em uma pasta **DnD 5e SRD**, com uma subpasta por edição. O pacote mantém 317 monstros do SRD 5.1 e 330 do SRD 5.2.1 e permite aos jogadores copiar itens legíveis dos compêndios para fichas editáveis. As permissões de leitura do servidor continuam válidas; importações para a biblioteca e Efeitos continuam exclusivas do mestre.
 
 ## Instalar e escolher uma edição
 
-Funciona no [Gravewright VTT **0.2.3 já publicado**](https://github.com/Gravewright/gravewright/releases/tag/v0.2.3),
-com SDK 1.x. Para português/espanhol, use o [Translator oficial 0.1.2 ou mais
+Exige o [Gravewright VTT **0.4.5 ou mais recente**](https://github.com/Gravewright/gravewright/releases/tag/v0.4.5),
+com SDK 1.x. Versões anteriores do VTT rejeitam este pacote, por não oferecerem
+edições de regras para a mesa inteira, e podem continuar com o DnD 5e SRD 0.2.2. Para português/espanhol, use o [Translator oficial 0.1.2 ou mais
 recente](https://github.com/Gravewright/translator). Inglês é o padrão. Não é
 necessário alterar o core do VTT nem instalar um módulo separado de regras.
-O caminho opcional de iniciativa em lote exige o VTT **0.3.8** e é selecionado
-automaticamente quando a capacidade pública está disponível. As pastas de
-compêndio também exigem o 0.3.8; hosts anteriores ignoram essa declaração.
 
 1. Como proprietário do host, abra **Sistemas → Instalar sistema** e instale
-   **DnD 5e SRD 0.2.2** pelo catálogo oficial do Marketplace. Se o sistema já
+   **DnD 5e SRD 0.2.3** pelo catálogo oficial do Marketplace. Se o sistema já
    estiver instalado, escolha **Atualizar** em sua entrada. O catálogo verifica
    a assinatura do pacote e o checksum do download.
 2. Crie uma mesa com **DnD 5e SRD**. Mesas existentes podem selecionar a nova
    versão exata do pacote em **Configurações → Extensões**.
-3. O mestre define a edição padrão para novas fichas em **Configurações →
-   Extensões → Personalizar**. Cada ficha mantém sua edição explícita: **2014 /
-   SRD 5.1** ou **2024 / SRD 5.2.1**. Trocar a edição não converte itens existentes.
+3. O mestre escolhe a edição da mesa em **Configurações → Sistema →
+   Personalizar → Edição de regras**: **2014 / SRD 5.1** (padrão) ou **2024 /
+   SRD 5.2.1**. Documentos da outra edição ficam guardados e ocultos até que ela
+   seja selecionada. Trocar a edição não converte nem exclui dados.
 4. Para usar português ou espanhol, instale e ative o Translator e escolha o
    idioma na conta. O mestre concede leitura de atores, diários, cenas e cartas pelas permissões
-   nativas. No Gravewright 0.3.5, os pacotes de itens e
-   magias já aparecem para jogadores. No Gravewright 0.3.4 sem essa alteração,
-   o mestre deve liberar a leitura em **⋯ Permissões**.
+   nativas. Os pacotes de itens e magias já aparecem
+   para jogadores por padrão.
 
 Para uma instalação local, baixe
-[`gravewright-5e-srd-0.2.2.zip`](https://github.com/Gravewright/dnd-srd-5e/releases/download/v0.2.2/gravewright-5e-srd-0.2.2.zip)
+[`gravewright-5e-srd-0.2.3.zip`](https://github.com/Gravewright/dnd-srd-5e/releases/download/v0.2.3/gravewright-5e-srd-0.2.3.zip)
 da release do repositório-fonte, confira o arquivo SHA-256 que acompanha o ZIP
 e escolha **Sistemas → Instalar sistema → Instalar de ZIP** no VTT em execução.
 
@@ -46,8 +44,7 @@ checksum SHA-256. Use o instalador do VTT, sem extrair o pacote no código-fonte
 O ID `gravewright.5e-srd`, os dados das fichas, as configurações e as cópias
 incorporadas permanecem no namespace original.
 
-A versão 0.2.2 instala ao lado das anteriores, incluindo os builds locais
-0.1.3–0.1.5. Selecione 0.2.2 nas extensões da mesa e recarregue as páginas abertas
+A versão 0.2.3 instala ao lado das anteriores. Selecione 0.2.3 nas extensões da mesa e recarregue as páginas abertas
 para carregar a correção; reiniciar o servidor sozinho não altera essa seleção.
 Mantenha a versão anterior instalada para poder selecioná-la em uma reversão.
 O mesmo ID/versão é imutável e não pode ser sobrescrito com bytes diferentes.
@@ -70,10 +67,10 @@ cartões compactos de atributos e combate e controles de vida junto dos valores
 relacionados. O texto visível mantém no mínimo 12px; conteúdo longo permite rolagem.
 
 As perícias aparecem em ordem alfabética pelo nome traduzido nas fichas de
-personagem e monstro. O seletor de atributo em cada linha salva o padrão daquela
-perícia. A janela de rolagem permite escolher outro atributo apenas para aquele
+personagem e monstro. Nos personagens, o padrão vem das escolhas do compêndio;
+monstros mantêm o seletor de atributo editável. A janela de rolagem permite escolher outro atributo apenas para aquele
 teste, mantendo proficiência, especialização e efeitos aplicáveis. Fichas
-existentes mantêm o vínculo habitual até uma escolha ser salva. Janelas de
+existentes mantêm o vínculo registrado no documento. Janelas de
 rolagem abrem com a altura necessária aos controles, agrupam campos e permitem
 rolagem em telas menores.
 
@@ -101,7 +98,7 @@ não exige ativação de código de servidor.
 - Rolagens públicas ou para o mestre; vantagem/desvantagem, dados e modificadores extras.
 - Vida e PV temporários nas barras nativas. Dano consome PV temporários primeiro. Ficha, token e gerenciador usam os mesmos recursos.
 - Iniciativa e automações de turnos pelo tracker do próprio sistema, com os dados atuais da ficha e do token e as permissões nativas.
-- Armas, inventário, características, magias e efeitos por cópias incorporadas de itens da biblioteca. Arrastar e soltar em qualquer área da ficha verifica acesso de leitura pelo servidor e encaminha o item à coleção correspondente. Itens de 2014, de 2024 e sem edição podem ser usados nas fichas das duas versões, mantendo seus dados e sua edição de origem.
+- Armas, inventário, características, magias e efeitos por cópias incorporadas. Personagens aceitam itens dos compêndios aprovados; monstros também aceitam itens da biblioteca. Arrastar em qualquer área da ficha verifica acesso de leitura pelo servidor e encaminha o item à coleção correspondente. Nas fichas de monstro, armas vão para Ataques; armaduras, equipamentos, consumíveis, magias, talentos e características vão para a lista genérica de itens. Espécies, antecedentes e classes continuam exclusivos das fichas de personagem. Itens existentes preservam seus dados e sua edição de origem. Novas escolhas e arrastes para personagens exigem a edição da ficha ou um item sem edição explícita.
 - Modificadores de efeitos para rolagens, CA e dano recebido. Efeitos ativos são editados pelo mestre. Aplicação de uma condição ao token usa a descrição do efeito, exibida pelos tooltips nativos.
 - Perfis de exaustão: 2014 impõe desvantagens conforme o nível; 2024 aplica penalidade de duas vezes o nível a testes de d20. Deslocamento efetivo reflete os perfis distintos.
 - Inspiração e inspiração heroica com regras distintas por edição; os controles de rolagem e recursos respeitam essa escolha.
@@ -140,11 +137,11 @@ As fórmulas e mapeamentos declarativos originais estão preservados para consul
 ## Desenvolver e empacotar
 
 Use **Node.js 22+** e **Python 3.12+** nas ferramentas. A integração nativa exige
-o ambiente **Python 3.14+** de um checkout separado e inalterado do **VTT 0.2.3**.
+o ambiente **Python 3.14+** de um checkout separado e inalterado do **VTT 0.4.5**.
 Não há dependências de npm.
 
 ```powershell
-git clone --branch v0.2.3 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
+git clone --branch v0.4.5 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
 $env:GRAVEWRIGHT_TEST_HOST_ROOT = (Resolve-Path ../gravewright).Path
 uv sync --project "$env:GRAVEWRIGHT_TEST_HOST_ROOT" --locked
 python scripts/validate_locales.py
@@ -203,12 +200,11 @@ turno já concluídas. Gravações em fichas diferentes são etapas recuperávei
 não uma transação única. Voltar no combate não desfaz os resultados resolvidos.
 A automação não executa em segundo plano após todos fecharem a mesa.
 
-No VTT 0.3.8, novas operações de iniciativa usam `combat.rollInitiativeBatch`
-quando disponível. O pacote congela fórmulas DnD e revisões de origem em um
+Novas operações de iniciativa usam `combat.rollInitiativeBatch` do host. O pacote congela fórmulas DnD e revisões de origem em um
 checkpoint durável do lote. O host confirma dados, ordem de iniciativa e
 resultados agrupados no chat juntos, preservando a visibilidade pública ou
 exclusiva do mestre. Repetir uma resposta perdida usa o mesmo UUID e plano.
-Hosts 0.2.3 e 0.3.7, e operações já iniciadas com o registro antigo, mantêm a
+Operações já iniciadas com o registro antigo mantêm a
 recuperação sequencial. Um lote nativo pendente exige um host com essa capacidade
 para retomar; voltar a um host anterior não cria rolagens novas. Veja
 [medições e limites](docs/performance.pt-BR.md).
@@ -226,6 +222,47 @@ Remova segredos e dados pessoais dos logs.
 [Desempenho do combate](docs/performance.pt-BR.md) documenta as otimizações de
 iniciativa, painel e fichas, as medições por etapa e o benchmark de navegador.
 
+## Criação e evolução de personagens
+
+O cabeçalho oferece **Novo Personagem** em fichas vazias e **Level Up** para
+personagens com evolução registrada pelo compêndio. Novo Personagem seleciona
+espécie/raça, antecedente e classe nas fontes aprovadas da mesa, distribui os
+atributos, resolve as escolhas disponíveis e apresenta uma revisão final. A
+geração de atributos oferece o conjunto padrão (15, 14, 13, 12, 10, 8), rolagem
+nativa (seis rolagens de 4d6, mantendo os três maiores dados de cada), valores
+manuais combinados com o mestre (inteiros de 1 a 30) ou compra de 27 pontos para
+atributos de 8 a 15. A compra mostra os pontos restantes e só permite continuar
+quando o contador chega exatamente a zero. Cada valor padrão ou rolado deve ser
+distribuído uma vez; os bônus de origem são aplicados depois. A entrada manual
+de atributos fica disponível somente durante a criação, não na ficha concluída.
+As rolagens são publicadas pelo fluxo nativo de dados, como as de PV ao subir de
+nível. Cancelar a criação preserva a ficha, mas não desfaz rolagens já publicadas.
+Nada é salvo na ficha antes da confirmação.
+
+Level Up acrescenta exatamente um nível de classe, inclusive uma nova
+multiclasse, até o nível total 20.
+Personagens manuais existentes são preservados; uma classe ambígua sem registro
+de evolução não é reconstruída automaticamente.
+
+Em **Configurações → Sistema → Personalizar**, o mestre escolhe
+os compêndios de itens disponíveis para criação, evolução e arrastar à ficha.
+O padrão usa os compêndios SRD do sistema. Compêndios de módulos compatíveis
+instalados e da própria mesa podem ser selecionados individualmente. Uma seleção
+vazia não permite fontes; fontes ausentes ou revogadas não são substituídas
+silenciosamente por outras. Mudanças nas fontes e edições simultâneas da ficha
+exigem nova revisão.
+
+Campos de construção (atributos, proficiências, classe, origens, nível, recursos
+máximos e mecânica dos itens incorporados) ficam somente para leitura na ficha.
+Vida atual e temporária, recursos disponíveis, magias preparadas, equipamento,
+quantidades, moedas, XP, condições e anotações continuam utilizáveis durante o
+jogo. Benefícios concedidos não podem ser removidos isoladamente. Editores da
+biblioteca de itens e de monstros permanecem editáveis; mecânicas autorais devem
+entrar em um compêndio aprovado antes de serem arrastadas ao personagem.
+Essa é uma política de fluxo da ficha, não uma nova barreira de autorização do
+servidor contra clientes personalizados. O host continua validando propriedade,
+permissões de efeitos e revisões otimistas.
+
 ## Licenças
 
 Código original sob [MIT](LICENSE.md); conteúdo derivado dos SRDs sob **CC BY 4.0**, com as atribuições e modificações em [NOTICE.md](NOTICE.md). A licença MIT do código não concede direitos sobre marcas, artes ou conteúdo externo. Veja também [CONTENT_POLICY.md](CONTENT_POLICY.md).
@@ -236,5 +273,4 @@ dos caminhos e dos hashes de origem em cada registro importado.
 
 O conteúdo dos compêndios permanece em inglês nesta atualização local de monstros. A tradução integral aguarda suporte nativo e traduções revisadas; mudar o idioma da interface ainda não traduz essas entradas.
 
-O lote nativo é validado com o VTT 0.3.8; os contratos também são conferidos nos
-hosts publicados e inalterados 0.2.3 e 0.3.7.
+Os contratos são conferidos no VTT 0.4.5 publicado e inalterado.

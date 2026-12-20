@@ -75,7 +75,7 @@ def build(root=ROOT):
     if version != package['version'] or len(version.split('.')) != 3 or not all(p.isdigit() for p in version.split('.')):
         raise ValueError('Manifest and package must use the same numeric release version')
     if 'django' in manifest or manifest['system']['combat'].get('requiresProvider') is not False:
-        raise ValueError('The system must run in the browser on the released VTT 0.2.3 without a server provider')
+        raise ValueError('The system must run in the browser on the released VTT without a server provider')
     data = {
         'schemas': {p.name.removesuffix('.schema.json'): read(p) for p in sorted((root / 'schemas').glob('*.json'))},
         'layouts': {p.relative_to(root / 'layouts').as_posix().removesuffix('.sheet.gw.json'): read(p) for p in sorted((root / 'layouts').rglob('*.json'))},

@@ -1,27 +1,39 @@
 import {dependencyIndex,selectDependencies} from './dependency-selection.js';
+import {compendiumItem} from './item-drop.js';
 
 // Compendium documents are table-scoped reads, never public package assets.
 export function catalogSignature({packs},systemId='gravewright.5e-srd'){
-  return JSON.stringify(packs.filter(pack=>pack.id.startsWith('native:')&&pack.systemId===systemId).map(pack=>[pack.id,pack.version,pack.entries.map(entry=>[entry.id,entry.version]).sort((a,b)=>a[0].localeCompare(b[0]))]).sort((a,b)=>a[0].localeCompare(b[0])));
+  return JSON.stringify(packs.filter(pack=>pack.systemId===systemId).map(pack=>[pack.id,pack.version,pack.variant,pack.entries.map(entry=>[entry.id,entry.version,entry.kind,entry.type,entry.variant]).sort((a,b)=>a[0].localeCompare(b[0]))]).sort((a,b)=>a[0].localeCompare(b[0])));
 }
 
 export async function loadCatalog(api, systemId='gravewright.5e-srd',state) {
   const {packs}=state||await api.compendiums.state(), jobs=[];
   for(const pack of packs) {
-    if(!pack.id.startsWith('native:')||pack.systemId!==systemId)continue;
+    if(pack.systemId!==systemId)continue;
     const ids=pack.entries.filter(entry=>entry.kind==='item').map(entry=>entry.id);
     for(let start=0;start<ids.length;start+=100)jobs.push({packId:pack.id,ids:ids.slice(start,start+100)});
   }
   const entries=[];
   // SDK reads renew a database lease. Serialize batches so local SQLite hosts
   // do not contend for that write lock while verifying installed archives.
-  for(const job of jobs){const result=await api.compendiums.read(job);entries.push(...result.entries);}
+  for(const job of jobs){const result=await api.compendiums.read(job);entries.push(...readItems(result,job.ids));}
   return new Map(entries.map(item=>[item.id,item]));
+}
+
+function readItems(result,ids){
+  if(!Array.isArray(result?.entries))throw Error('Invalid compendium response');
+  const items=result.entries.map(raw=>compendiumItem(raw)),seen=new Set();
+  for(const item of items){
+    if(!item||!ids.includes(item.id)||seen.has(item.id))throw Error('Invalid compendium response');
+    seen.add(item.id);
+  }
+  if(ids.some(id=>!seen.has(id)))throw Error('Incomplete compendium response');
+  return items;
 }
 
 // Reuse authorized documents within this table/module lifetime. Index updates
 // invalidate both cached documents and in-flight reads when visible grants change.
-export function createCatalog(api,systemId='gravewright.5e-srd'){
+export function createCatalog(api,systemId='gravewright.5e-srd',{sources}={}){
   let state,index,signature,generation=0,pending,queue=Promise.resolve();
   const documents=new Map();
   function update(next){
@@ -35,12 +47,15 @@ export function createCatalog(api,systemId='gravewright.5e-srd'){
     await pending;
   }
   async function prepare(options){
-    await ensureState();
+    if(sources){await sources.refresh();update(sources.state);}else await ensureState();
+    const sourceGeneration=sources?.generation;
+    if(sources&&options.operation!=='remove'&&(!options.item?.id||!index.has(options.item.id)))throw Object.assign(Error('source_unavailable'),{code:'source_unavailable'});
     const revision=generation,catalog=new Map(documents);
     for(;;){
       const selection=selectDependencies({...options,catalog,index});
+      if(sources&&options.operation!=='remove'&&selection.roots.some(root=>!index.has(root.id)))throw Object.assign(Error('source_unavailable'),{code:'source_unavailable'});
       for(const root of selection.roots)catalog.set(root.id,root);
-      if(selection.complete)return catalog;
+      if(selection.complete){if(sources)await sources.assertCurrent(sourceGeneration);return catalog;}
       const jobs=new Map();
       for(const id of selection.ids){
         const entry=index.get(id);if(!entry)continue;
@@ -49,15 +64,14 @@ export function createCatalog(api,systemId='gravewright.5e-srd'){
       }
       // Explicit references outside the visible index stay missing; the planner
       // reports them without ever reading a package through a public asset URL.
-      if(!jobs.size)return catalog;
+      if(!jobs.size){if(sources)await sources.assertCurrent(sourceGeneration);return catalog;}
       for(const [packId,ids] of jobs)for(let start=0;start<ids.length;start+=100){
         const batch=ids.slice(start,start+100),result=await api.compendiums.read({packId,ids:batch});
+        if(sources)await sources.assertCurrent(sourceGeneration);
         if(revision!==generation)throw Object.assign(Error('Compendium access changed'),{code:'stale_context'});
-        for(const item of result.entries){
-          if(!batch.includes(item.id))throw Error('Invalid compendium response');
+        for(const item of readItems(result,batch)){
           documents.set(item.id,item);catalog.set(item.id,item);
         }
-        if(batch.some(id=>!catalog.has(id)))throw Error('Incomplete compendium response');
       }
     }
   }

@@ -48,12 +48,12 @@ function comparePlans(draft,item,all,lazy,opts={},answers={}){
   assert.fail(`Unresolved choices: ${item.name}`);
 }
 
-test('index includes only table-exposed native item documents for the exact system',()=>{
+test('index includes table-exposed native and table-created item documents for the exact system',()=>{
   const packs=[{id:'native:a',systemId,entries:[{id:'yes',name:'Any translated label',kind:'item',type:'weapon',version:4},{id:'actor',kind:'actor'}]},
     {id:'native:b',systemId:'another.system',entries:[{id:'wrong-system',kind:'item'}]},
     {id:'custom',systemId,entries:[{id:'non-native',kind:'item'}]}];
   const before=structuredClone(packs),index=dependencyIndex(packs);
-  assert.deepEqual([...index.keys()],['yes']);assert.equal(index.get('yes').packId,'native:a');assert.equal(index.get('yes').type,'weapon');assert.deepEqual(packs,before);
+  assert.deepEqual([...index.keys()],['yes','non-native']);assert.equal(index.get('yes').packId,'native:a');assert.equal(index.get('yes').type,'weapon');assert.equal(index.get('non-native').packId,'custom');assert.deepEqual(packs,before);
 });
 
 test('recursive grants cover all eleven types, cycles, optional items and every equipment alternative',()=>{

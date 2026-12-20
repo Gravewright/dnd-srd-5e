@@ -1,10 +1,15 @@
+import {selectedEdition} from './edition.js';
 import {mountSheet,openModal} from './sheet.js';
 import {createChatRolls} from './chat-rolls.js';
 import {createCatalog} from './catalog.js';
 import {mountTracker} from './tracker.js';
 import {createLegacyCompatibility} from './legacy.js';
 import {openLegacyMigration} from './legacy-ui.js';
+import {mountEffectPresets} from './effect-presets-ui.js';
+import {createActivityUI} from './activity-ui.js';
 import {createActorUpdates} from './sheet-updates.js';
+import {createCharacterSources,mergeCharacterRules,SRD_SOURCE_EDITIONS} from './character-sources.js';
+import {renderCharacterSources} from './character-sources-ui.js';
 
 let host, system, settingsModal,releaseCatalog;
 export default {
@@ -16,18 +21,32 @@ export default {
     if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
     context.i18n.register(locales);context.styles.use('styles.css');context.styles.use('monster.css');context.styles.use('tracker.css');
     system={schemas,layouts,actions,listeners:new Set(),chatRolls:createChatRolls(),t:(key,args)=>context.i18n.t(key,args)};
+    system.activityUI=createActivityUI(context,system,openModal);
     system.actorUpdates=createActorUpdates(context.api,context.signal);
     system.compatibility=createLegacyCompatibility(context);
     await system.compatibility.refresh().catch(error=>{if(context.signal.aborted||error.code==='cancelled')throw error;});
     if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
     const catalog=createCatalog(context.api);
     system.catalog=options=>catalog.load(options);
-    releaseCatalog=context.api.events.on('compendiums.changed',({state})=>catalog.update(state));
+    const sources=createCharacterSources(context);system.characterSources=sources;
+    const characterCatalog=createCatalog(context.api,'gravewright.5e-srd',{sources});
+    sources.catalog=options=>characterCatalog.load(options);
+    releaseCatalog=context.api.events.on('compendiums.changed',async({state})=>{
+      if(context.signal.aborted)return;catalog.update(state);sources.updateState(state);
+      try{await sources.refresh();if(context.signal.aborted)return;characterCatalog.update(sources.state);for(const listener of system?.listeners||[])listener();}
+      catch(error){if(!context.signal.aborted)for(const listener of system?.listeners||[])listener();}
+    });
   },
   register({register}) {
     register('actor.sheet',{mode:'replace',types:['character','monster'],mount:block=>mountSheet(block,system)});
     register('item.sheet',{mode:'replace',mount:block=>mountSheet(block,system,true)});
-    register('chat.log',{mode:'augment',mount:block=>system.chatRolls.mount(block)});
+    register('chat.log',{mode:'augment',mount:block=>{system.chatRolls.mount(block);system.activityUI.mount(block);}});
+    if(host.api.capabilities?.().surfaces?.includes('token.conditions'))register('token.conditions',{mode:'augment',mount:async block=>{
+      const {root,context,signal}=block;
+      if(!context.actorId||context.systemId!=='gravewright.5e-srd')return;
+      const binding=mountEffectPresets({api:block.api||host.api,root,signal,system,source:{actorId:context.actorId,tokenId:context.tokenId}});
+      await binding.ready;return binding.dispose;
+    }});
     register('combat.tracker',{mode:'replace',mount:block=>mountTracker(block,system)});
   },
   async customize() {
@@ -35,7 +54,11 @@ export default {
     await system.compatibility.refresh().catch(error=>{if(host.signal.aborted||error.code==='cancelled')throw error;});
     if(host.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
     const t=(key,params)=>host.i18n.t(key,params),state=await host.api.actors.state();
-    let current=await host.storage.table.get('rules');
+    await system.characterSources.refresh();
+    let current=system.characterSources.current;
+    const storedIds=()=>current?.value?.characterSources?.packIds||Object.keys(SRD_SOURCE_EDITIONS);
+    let packIds=[...storedIds()];
+    if(host.signal.aborted)return;
     const d=openModal(host.api,document,t('settings'),host.signal,t('close'));settingsModal=d;
     d.querySelector('button').setAttribute('aria-label',t('close'));
     const form=document.createElement('form');form.className='gw5-modal-body';d.append(form);
@@ -43,7 +66,12 @@ export default {
     const select=document.createElement('select');select.name='edition';
     for(const edition of ['2014','2024']){const option=document.createElement('option');option.value=edition;option.textContent=t('edition'+edition);select.append(option);}
     select.value=current?.value?.edition||'2014';select.disabled=!state.is_gm;label.append(select);form.append(label);
-    const help=document.createElement('p');help.textContent=t('editionHelp');form.append(help);
+    let sourceEditor;
+    const drawSources=()=>{
+      const next=renderCharacterSources({doc:document,t,snapshot:system.characterSources.snapshot,canEdit:state.is_gm,onChange:ids=>{const visible=new Set(system.characterSources.snapshot.packs.map(pack=>pack.id));packIds=[...packIds.filter(id=>!visible.has(id)),...ids];}});
+      if(sourceEditor)sourceEditor.replaceWith(next);else form.append(next);sourceEditor=next;sourceEditor.hidden=select.value!==selectedEdition(current?.value);
+    };drawSources();
+    select.onchange=()=>{sourceEditor.hidden=select.value!==selectedEdition(current?.value);};
     if(system.compatibility.current.state!=='absent') {
       const migration=document.createElement('button');migration.type='button';migration.className='gw5-button';migration.textContent=t('legacy.title');
       migration.onclick=()=>void openLegacyMigration(host,system);form.append(migration);
@@ -51,13 +79,24 @@ export default {
     const notice=document.createElement('p');notice.role='alert';form.append(notice);
     const submit=document.createElement('button');submit.type='submit';submit.className='gw5-button';submit.textContent=t('save');submit.disabled=!state.is_gm;form.append(submit);
     form.onsubmit=async event=>{
-      event.preventDefault();submit.disabled=true;
+      event.preventDefault();if(submit.disabled)return;
+      const controls=[...form.querySelectorAll('input, select, button')],disabled=controls.map(control=>control.disabled);
+      controls.forEach(control=>control.disabled=true);form.setAttribute('aria-busy','true');
       try {
-        current=await host.storage.table.set('rules',{edition:select.value},{expectedRevision:current?.revision??null});
-        for(const listener of system.listeners)listener();d.close();
-      }catch(error){notice.textContent=t(error.code==='conflict'?'conflict':'saveError');if(error.code==='conflict')current=await host.storage.table.get('rules');}
-      finally{submit.disabled=!state.is_gm;}
+        current=await host.storage.table.set('rules',mergeCharacterRules(current,{edition:select.value,packIds}),{expectedRevision:current?.revision??null});
+        if(!d.isConnected||host.signal.aborted)return;
+        system.characterSources.updateRules(current);
+        for(const listener of system?.listeners||[])listener();d.close();
+      }catch(error){
+        if(!d.isConnected)return;
+        notice.textContent=t(error.code==='conflict'?'conflict':'saveError');
+        if(error.code==='conflict'){
+          try{await system.characterSources.refresh();if(!d.isConnected)return;current=system.characterSources.current;packIds=[...storedIds()];select.value=current?.value?.edition||'2014';drawSources();}
+          catch{if(d.isConnected)notice.textContent=t('saveError');}
+        }
+      }
+      finally{controls.forEach((control,index)=>control.disabled=disabled[index]);form.setAttribute('aria-busy','false');}
     };
   },
-  stop() {settingsModal?.close(true);settingsModal=null;releaseCatalog?.();releaseCatalog=null;system?.actorUpdates.dispose();system?.compatibility.dispose();system?.chatRolls.stop();system?.listeners.clear();system=null;host=null;},
+  stop() {settingsModal?.close(true);settingsModal=null;releaseCatalog?.();releaseCatalog=null;system?.characterSources?.dispose();system?.actorUpdates.dispose();system?.compatibility.dispose();system?.chatRolls.stop();system?.listeners.clear();system=null;host=null;},
 };

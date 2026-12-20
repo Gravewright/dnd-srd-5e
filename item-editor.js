@@ -1,4 +1,5 @@
 import {get,numeric} from './rules.js';
+import {renderActivityEditor} from './activity-editor.js';
 import {icon} from './icons.js';
 
 const el=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
@@ -29,7 +30,7 @@ export function itemEditor(env){
   const hero=el(doc,'header','gw5-item-hero'),glyph=el(doc,'div','gw5-item-emblem');glyph.append(icon(doc,glyphs[type]||'star'));
   const identity=el(doc,'div','gw5-item-identity-block'),eyebrow=el(doc,'span','gw5-item-kind',caption),name=field({type:'textField',path:'core.name',labelKey:'name'},env.data(),changed);name.classList.add('gw5-item-name-field');name.querySelector('input').value=env.name();
   const summary=el(doc,'p','gw5-item-summary');identity.append(eyebrow,name,summary);
-  const edition=field({type:'selectField',path:'sheet.rulesEdition',labelKey:'documentEdition',options:[{value:'2014',labelKey:'edition2014'},{value:'2024',labelKey:'edition2024'}]},env.data(),changed);edition.classList.add('gw5-item-edition');edition.querySelector('select').value=env.edition();hero.append(glyph,identity,edition);root.append(hero);
+  const edition=el(doc,'span','gw5-item-edition',t('edition'+env.edition()));hero.append(glyph,identity,edition);root.append(hero);
   const facts=el(doc,'dl','gw5-item-facts');root.append(facts);
   const values=type==='weapon'?[['sheet.damage','damage'],['sheet.range','range'],['sheet.weight','weight'],['sheet.cost','dnd5e.ui.custo']]:type==='armor'?[['sheet.base_ac','armorClass'],['sheet.str_req','dnd5e.ui.forca.minima'],['sheet.weight','weight'],['sheet.cost','dnd5e.ui.custo']]:type==='spell'?[['sheet.level','spellLevel'],['sheet.casting_time','castingTime'],['sheet.range','range'],['sheet.duration','duration']]:type==='effect'?[['sheet.category','dnd5e.ui.categoria'],['sheet.duration','duration']]:type==='class'?[['sheet.hit_die','dnd5e.ui.dado.de.vida'],['sheet.primary_ability','dnd5e.ui.atributo.primario']]:type==='race'?[['sheet.size','size'],['sheet.speed','speed']]:type==='feat'?[['sheet.prerequisite','dnd5e.ui.pre.requisito']]:type==='background'?[['sheet.feature_name','dnd5e.ui.caracteristica.de.antecedente']]:type==='feature'?[['sheet.source','dnd5e.ui.origem.classe.raca.etc'],['sheet.level','level']]:[['sheet.quantity','quantity'],['sheet.weight','weight'],['sheet.cost','dnd5e.ui.custo']];
   const outputs=[];
@@ -49,7 +50,7 @@ export function itemEditor(env){
   for(const node of descriptionNodes){const f=field(node,env.data(),changed);f.classList.add('gw5-item-text');f.querySelector('textarea').rows=2;f.querySelector('textarea').placeholder=t('itemDescriptionPlaceholder');narrative.append(f);}
   const readingTitle=el(doc,'h3','',t('itemAtAGlance')),reading=el(doc,'dl','gw5-item-reading-facts');aside.append(readingTitle,reading);
   const readPaths={weapon:['sheet.category','sheet.attack_type','sheet.damage_type','sheet.versatile'],armor:['sheet.armor_type','sheet.max_dex','sheet.add_dex'],spell:['sheet.school','sheet.resolution','sheet.classes','sheet.materials'],equipment:['sheet.category'],consumable:['sheet.subtype','sheet.uses'],feat:['sheet.prerequisite'],feature:['sheet.recharge'],race:['sheet.languages','sheet.asi'],background:['sheet.skill_proficiencies','sheet.tool_proficiencies','sheet.languages'],class:['sheet.saving_throws','sheet.spellcasting_ability'],effect:['sheet.concentration']}[type]||[];
-  const tags=el(doc,'div','gw5-item-tags');aside.append(tags);description.append(el(doc,'p','gw5-item-drag-hint',t('itemCopyHelp')));
+  const tags=el(doc,'div','gw5-item-tags');aside.append(tags);
   const details=panels.get('details'),detailGrid=el(doc,'div','gw5-item-detail-grid');details.append(detailGrid);
   const used=new Set(['core.name','sheet.description',...descriptionNodes.map(node=>node.path),...(modifier?[modifier.path]:[])]);
   function group(label,paths,cls=''){
@@ -70,10 +71,11 @@ export function itemEditor(env){
     background:[['itemTraining',['sheet.skill_proficiencies','sheet.tool_proficiencies','sheet.languages','sheet.equipment','sheet.feature_name']]],
     class:[['itemClassSetup',['sheet.hit_die','sheet.primary_ability','sheet.saving_throws','sheet.spellcasting_ability']],['itemTraining',['sheet.armor_proficiencies','sheet.weapon_proficiencies','sheet.tool_proficiencies','sheet.skills']]],
   };
-  for(const [label,paths,cls]of groups[type]||[]){const box=group(label,paths,cls);if(box&&type==='weapon'&&label==='itemCombat')box.append(el(doc,'p','gw5-item-modifier-help',t('weaponRollHelp')));}
+  for(const [label,paths,cls]of groups[type]||[])group(label,paths,cls);
   group('itemOtherDetails',all.filter(node=>!used.has(node.path||node.valuePath)&&node.type!=='modifierBuilder'));
   if(!detailGrid.childElementCount)detailGrid.append(el(doc,'p','gw5-empty',t('itemNoExtraDetails')));
-  if(modifier){const box=el(doc,'section','gw5-item-group-box');box.append(el(doc,'h3','',t('dnd5e.ui.modificadores')),el(doc,'p','gw5-item-modifier-help',t('itemModifierHelp')),modifiers(modifier,env.data,changed));panels.get('modifiers').append(box);}
+  if(modifier){const box=el(doc,'section','gw5-item-group-box');box.append(el(doc,'h3','',t('dnd5e.ui.modificadores')),modifiers(modifier,env.data,changed));panels.get('modifiers').append(box);}
+  if(['weapon','spell','feature','feat','equipment','consumable'].includes(type))details.append(renderActivityEditor({doc,t,data:env.data(),canEdit:env.canEdit!==false,onChange:activities=>changed('sheet.activities',activities)}));
   function valueLabel(path){const value=get(env.data(),path,'');const choice=definitions.get(path)?.options?.find(option=>option.value===value);if(choice)return t(choice.labelKey||choice.label);if(typeof value==='boolean')return value?t('yes'):t('no');if(path==='sheet.uses'&&value&&typeof value==='object')return t('usesValue',{value:numeric(value.value),max:numeric(value.max)});if(path==='sheet.duration'&&value&&typeof value==='object')return value.type==='permanent'?t('permanent'):`${numeric(value.value)} ${t({rounds:'rounds',minutes:'minutes',session:'session'}[value.type]||'rounds')}`;if(path==='sheet.level'&&type==='spell'&&numeric(value)===0)return t('cantrips');if(path==='sheet.weight')return `${numeric(value)} ${t('weightUnit')}`;return String(value||value===0?value:'—');}
   function refresh(){
     eyebrow.textContent=type==='race'&&env.edition()==='2024'?t('species'):t(typeKeys[type]||'items');

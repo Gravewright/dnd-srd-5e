@@ -920,8 +920,12 @@
                 "dropZone": {
                   "id": "features",
                   "accepts": [
+                    "item.armor",
+                    "item.consumable",
+                    "item.equipment",
                     "item.feat",
-                    "item.feature"
+                    "item.feature",
+                    "item.spell"
                   ],
                   "onDrop": "features.addFeature"
                 },

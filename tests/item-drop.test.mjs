@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {itemDestination,ownedItem,equippedItems,attunedItems,acceptsItemDrop,droppedItem} from '../item-drop.js';
+import {itemDestination,ownedItem,equippedItems,attunedItems,acceptsItemDrop,droppedItem,requiresAdvancement} from '../item-drop.js';
 import {defaults} from '../rules.js';
 
 const read=name=>JSON.parse(readFileSync(new URL(`../${name}`,import.meta.url),'utf8'));
@@ -24,7 +24,7 @@ test('all 11 declared types route to their real character collection and destina
 });
 
 test('monster routes supported types and rejects types without a declared collection',()=>{
- const expected={weapon:['sheet.attacks','main'],feat:['sheet.features','main'],feature:['sheet.features','main'],effect:['sheet.effects','effects']};
+ const expected={weapon:['sheet.attacks','main'],armor:['sheet.features','main'],consumable:['sheet.features','main'],equipment:['sheet.features','main'],spell:['sheet.features','main'],feat:['sheet.features','main'],feature:['sheet.features','main'],effect:['sheet.effects','effects']};
  for(const type of types){const found=itemDestination(layouts.monster,item(type),options);if(expected[type])assert.deepEqual([found.path,found.tab],expected[type],type);else assert.equal(found,null,type);}
 });
 
@@ -45,6 +45,13 @@ test('editionless legacy items remain compatible and unknown types are rejected'
  for(const edition of ['2030',2024,false,'2024 ',{}])assert.equal(destination(item('weapon',edition)),null);
  assert.equal(itemDestination(layouts.character,item(),{...options,edition:'2030'}),null);
  assert.equal(itemDestination(layouts.character,null,options),null);
+});
+
+test('subclasses and keyed advancement rows require the planner instead of becoming passive copies',()=>{
+ for(const type of ['race','background','class'])assert.equal(requiresAdvancement(item(type)),true);
+ for(const data of [{isSubclass:true},{classType:'subclass'},{subclass:true},{advancement:{grant:{type:'ItemGrant',configuration:{items:['synthetic-benefit']}}}},{advancement:[{type:'Trait'}]}])assert.equal(requiresAdvancement({...item('feature'),data}),true);
+ for(const data of [{},{advancement:[]},{advancement:{}},{advancement:'untrusted'}])assert.equal(requiresAdvancement({...item('feature'),data}),false);
+ assert.equal(requiresAdvancement(null),false);
 });
 
 test('owned copies retain provenance, isolate their data and use independent identities',()=>{
@@ -70,7 +77,7 @@ test('library drops need a readable same-table source and do not create library 
  const {api,calls}=mockedApi();const result=await drop(transfer(ITEM,sourceRef),api);assert.equal(result.id,'library-item');assert.equal(calls.import.length,0);
  await assert.rejects(drop(transfer(ITEM,{...sourceRef,tableId:'another-table'}),api));assert.equal(calls.get.length,1);
  const denied=mockedApi({...item(),canOpen:false});await assert.rejects(drop(transfer(ITEM,sourceRef),denied.api));assert.equal(denied.calls.import.length,0);
- const otherEdition=mockedApi(item('weapon','2024'));assert.equal((await drop(transfer(ITEM,sourceRef),otherEdition.api)).data.rulesEdition,'2024');assert.equal(otherEdition.calls.import.length,0);
+ const otherEdition=mockedApi(item('weapon','2024'));await assert.rejects(drop(transfer(ITEM,sourceRef),otherEdition.api),{code:'unsupported_item'});assert.equal(otherEdition.calls.import.length,0);
  const unknownEdition=mockedApi(item('weapon','2030'));await assert.rejects(drop(transfer(ITEM,sourceRef),unknownEdition.api));assert.equal(unknownEdition.calls.import.length,0);
 });
 
@@ -106,7 +113,7 @@ test('preflight rechecks cancellation and edit access after an asynchronous comp
  }
 });
 
-test('all 2535 licensed entries in 20 packs route to either edition without changing source data',()=>{
+test('all 2535 licensed entries in 20 packs route only to the selected edition without changing source data',()=>{
  const schema=read('schemas/item.schema.json');
  let packs=0,entries=0;
  for(const edition of ['2014','2024'])for(const pack of collections[edition].packs){
@@ -117,7 +124,7 @@ test('all 2535 licensed entries in 20 packs route to either edition without chan
    const target=itemDestination(layouts.character,entry,compatible);
    assert.ok(target,`${edition}/${pack.id}/${entry.name}`);
    assert.equal(defaults(schema,entry.data).rulesEdition,edition,entry.name);
-   assert.deepEqual(itemDestination(layouts.character,entry,{...compatible,edition:edition==='2014'?'2024':'2014'}),target,entry.name);
+   assert.deepEqual(itemDestination(layouts.character,entry,{...compatible,edition:edition==='2014'?'2024':'2014'}),null,entry.name);
    const owned=ownedItem(entry);assert.equal(owned.data.rulesEdition,edition);assert.deepEqual(owned.data,entry.data);
   }
  }
@@ -126,7 +133,7 @@ test('all 2535 licensed entries in 20 packs route to either edition without chan
  assert.equal(derived.length,11);assert.equal(entries-derived.length,2524);
 });
 
-test('all real native compendium entries copy into either edition with unchanged data and provenance',async()=>{
+test('all real native compendium entries copy only into the selected edition with unchanged data and provenance',async()=>{
  for(const edition of ['2014','2024'])for(const pack of collections[edition].packs)for(const entry of pack.entries)for(const targetEdition of ['2014','2024']){
   const calls=[];
   const api={compendiums:{
@@ -134,7 +141,9 @@ test('all real native compendium entries copy into either edition with unchanged
    async import(){assert.fail('Owned copies must not create library documents');},
   },items:{async get(){assert.fail('Compendium reads already supply the complete item');}}};
   const accepts=value=>!!itemDestination(layouts.character,value,{edition:targetEdition,role:'gm',canEdit:true});
-  const result=await droppedItem(transfer(COMPENDIUM,{...packRef,packId:pack.id,id:entry.id}),{api,context,accepts,t});
+  const pending=droppedItem(transfer(COMPENDIUM,{...packRef,packId:pack.id,id:entry.id}),{api,context,accepts,t});
+  if(targetEdition!==edition){await assert.rejects(pending,{code:'unsupported_item'});assert.deepEqual(calls,['read']);continue;}
+  const result=await pending;
   assert.deepEqual(calls,['read'],`${edition}/${entry.name}`);
   assert.equal(result.id,entry.id);assert.equal(result.canOpen,true);assert.equal(result.canEdit,false);
   const owned=ownedItem(result);
@@ -154,6 +163,7 @@ test('real Armor of Vulnerability and Invulnerability accept native and local en
    const projected={...entry,id:'imported',canOpen:true};
    const api={compendiums:{async read(){return raw;},async import(){imports++;return {kind:'item',id:'imported'};}},items:{async get(){gets++;return projected;}}};
    const pending=droppedItem(transfer(COMPENDIUM,packRef),{api,context,t,accepts:value=>!!itemDestination(layouts.character,value,{edition:targetEdition,role:'gm',canEdit:true})});
+   if(targetEdition!==edition){await assert.rejects(pending,{code:'unsupported_item'});assert.deepEqual(raw,before);assert.equal(imports,0);assert.equal(gets,0);continue;}
    const result=await pending;
    assert.equal(result.id,raw.id);assert.equal(result.type,entry.type);assert.equal(result.name,name);
    assert.equal(result.canOpen,true);assert.equal(result.canEdit,false);assert.equal(imports,0);assert.equal(gets,0);
@@ -164,7 +174,7 @@ test('real Armor of Vulnerability and Invulnerability accept native and local en
 });
 
 test('canceling a resolved advancement preview leaves both actor and library untouched',async()=>{
- const original={...item('race'),id:'srd-race',data:{rulesEdition:'2024',provenance:{sourceId:'licensed-parent'},advancement:[{id:'choice',type:'Trait',configuration:{choices:[{count:1,pool:['skills:acrobatics','skills:athletics']}]}}]}},before=structuredClone(original);
+ const original={...item('race'),id:'srd-race',data:{rulesEdition:'2014',provenance:{sourceId:'licensed-parent'},advancement:[{id:'choice',type:'Trait',configuration:{choices:[{count:1,pool:['skills:acrobatics','skills:athletics']}]}}]}},before=structuredClone(original);
  const actor={features:[],abilities:{str:{score:10}}},actorBefore=structuredClone(actor),{api,calls}=mockedApi(original);
  const resolved=await drop(transfer(COMPENDIUM,{...packRef,id:original.id}),api);
  // Choosing Cancel means the caller discards this independent document before committing a plan.
@@ -174,7 +184,7 @@ test('canceling a resolved advancement preview leaves both actor and library unt
 });
 
 test('compendium reads enforce live permission and ignore forged data in the drag reference',async()=>{
- const trusted={...item('spell'),id:'srd-spell',data:{rulesEdition:'2024',description:'Authorized source'}},forged={...packRef,data:{rulesEdition:'2030'},canOpen:true,name:'Forged',type:'unknown'};
+ const trusted={...item('spell'),id:'srd-spell',data:{rulesEdition:'2014',description:'Authorized source'}},forged={...packRef,data:{rulesEdition:'2030'},canOpen:true,name:'Forged',type:'unknown'};
  const {api,calls}=mockedApi(trusted);
  const result=await drop(transfer(COMPENDIUM,forged),api);
  assert.equal(result.id,trusted.id);assert.equal(result.name,trusted.name);assert.deepEqual(result.data,trusted.data);

@@ -8,8 +8,8 @@ test('catalog reads only visible system packs through bounded authorized batches
   const api={compendiums:{state:async()=>({packs:[
     {id:'native:visible',systemId:'gravewright.5e-srd',entries},
     {id:'native:other-system',systemId:'other',entries},
-    {id:'user-pack',systemId:'gravewright.5e-srd',entries}
-  ]}),read:async payload=>{calls.push(payload);active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,1));active--;return {entries:payload.ids.map(id=>({id,type:'spell',data:{}}))};}}};
+    {id:'user-pack',systemId:'other',entries}
+  ]}),read:async payload=>{calls.push(payload);active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,1));active--;return {entries:payload.ids.map(id=>({id,name:id,type:'spell',data:{}}))};}}};
   const catalog=await loadCatalog(api);
   assert.equal(catalog.size,251);
   assert.deepEqual(calls.map(c=>c.ids.length),[100,100,51]);
@@ -79,4 +79,29 @@ test('an older initial state response never replaces a newer access event',async
   await Promise.resolve();engine.update({packs:[pack([current])]});
   resolveState({packs:[pack([grant('old')])]});
   assert((await result).has('current'));
+});
+
+test('table compendium snapshots resolve recursive advancement references with their entry IDs',async()=>{
+  const root={...grant('origin',['saved-feature']),type:'race'},native=grant('native-benefit');
+  const saved={id:'saved-feature',kind:'item',name:'Saved feature',version:3,data:{...grant('old-library-id',['native-benefit']),name:'Saved feature'}};
+  const custom={...pack([saved]),id:'table-pack'},state={packs:[pack([native]),custom]},calls=[];
+  const api={compendiums:{state:async()=>state,read:async request=>{calls.push(request);return {entries:request.packId==='table-pack'?[saved]:[native]};}}};
+  const catalog=await createCatalog(api).load({item:root});
+  assert.equal(catalog.get('saved-feature').type,'feature');assert.equal(catalog.get('saved-feature').id,'saved-feature');
+  assert(!catalog.has('old-library-id'));assert(catalog.has('native-benefit'));
+  assert.deepEqual(calls.map(({packId,ids})=>({packId,ids})),[{packId:'table-pack',ids:['saved-feature']},{packId:'native:srd',ids:['native-benefit']}]);
+  const all=await loadCatalog(api);assert.equal(all.size,2);assert.equal(all.get('saved-feature').data.advancement[0].type,'ItemGrant');
+  assert.notEqual(catalogSignature(state),catalogSignature({packs:[pack([native]),{...custom,version:2}]}));
+});
+
+test('malformed batches cannot seed partial dependencies that a later drop would reuse',async()=>{
+  const root=grant('root',['first','second']),first=grant('first'),second=grant('second'),state={packs:[pack([first,second])]};
+  for(const bad of [{entries:[first]},{entries:[first,first]},{entries:[first,{...second,kind:'actor'}]},{entries:[first,{...second,data:null}]},{}]){
+    let calls=0;
+    const engine=createCatalog({compendiums:{state:async()=>state,read:async request=>{
+      assert.deepEqual(request.ids,['first','second']);return ++calls===1?bad:{entries:[first,second]};
+    }}});
+    await assert.rejects(engine.load({item:root}),/compendium response/);
+    const recovered=await engine.load({item:root});assert(recovered.has('first'));assert(recovered.has('second'));assert.equal(calls,2);
+  }
 });

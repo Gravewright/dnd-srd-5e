@@ -88,12 +88,14 @@ function baseFor(item,level,edition){
   return contexts.get(key);
 }
 
-test('every licensed document follows the real drop pipeline into either sheet edition without ordinary preload',async t=>{
+test('every licensed document follows the real drop pipeline only into its selected edition without ordinary preload',async t=>{
   assert.equal(items.length,2535);assert.equal(packs.length,20);
   const totals={drops:0,ordinary:0,advanced:0,singleReads:0,dependencyReads:0,dependencyDocuments:0,maxDependencyDocuments:0};
   const byType={};
   for(const item of items)for(const edition of ['2014','2024']){
-    const before=structuredClone(item),draft=baseFor(item,1,edition),result=await drop(item,edition,draft);
+    const before=structuredClone(item),draft=baseFor(item,1,edition);
+    if(edition!==item.data.rulesEdition){await assert.rejects(drop(item,edition,draft),{code:'unsupported_item'});assert.deepEqual(item,before);continue;}
+    const result=await drop(item,edition,draft);
     totals.drops++;totals.singleReads+=result.calls.single;totals.dependencyReads+=result.calls.batches;totals.dependencyDocuments+=result.calls.documents;
     totals.maxDependencyDocuments=Math.max(totals.maxDependencyDocuments,result.calls.documents);
     byType[item.type]=(byType[item.type]||0)+1;
@@ -111,8 +113,8 @@ test('every licensed document follows the real drop pipeline into either sheet e
     }
     assert.deepEqual(item,before,`Source mutation: ${item.name}`);
   }
-  assert.equal(totals.drops,5070);assert.equal(totals.advanced,186);assert.equal(totals.ordinary,4884);
-  assert.equal(totals.singleReads,5070);assert.equal(Object.keys(byType).length,10); // No synthetic effects in the licensed SRD.
+  assert.equal(totals.drops,2535);assert.equal(totals.advanced,93);assert.equal(totals.ordinary,2442);
+  assert.equal(totals.singleReads,2535);assert.equal(Object.keys(byType).length,10); // No synthetic effects in the licensed SRD.
   t.diagnostic(JSON.stringify({totals,byType}));
 });
 
@@ -140,7 +142,7 @@ test('all 93 advanced documents preserve resolved semantics across levels and al
   for(const item of items.filter(advanced)){
     documents++;
     for(const level of [1,5,11,20])for(const variant of ['first','last']){
-      const edition=variant==='first'?item.data.rulesEdition:item.data.rulesEdition==='2014'?'2024':'2014';
+      const edition=item.data.rulesEdition;
       const draft=baseFor(item,level,edition),before=structuredClone(draft),{catalog,calls,resolved}=await drop(item,edition,draft),answers={};
       const opts={...options,edition,...(item.type==='class'?{classLevel:level}:{})};
       if(calls.documents>maxReads.documents)maxReads={documents:calls.documents,name:`${item.data.rulesEdition}/${item.name}`};

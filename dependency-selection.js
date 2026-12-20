@@ -10,7 +10,7 @@ const subclass=item=>item?.data?.isSubclass===true||item?.data?.classType==='sub
 export function dependencyIndex(packs,systemId='gravewright.5e-srd'){
   const index=new Map();
   for(const pack of list(packs)){
-    if(typeof pack?.id!=='string'||!pack.id.startsWith('native:')||pack.systemId!==systemId)continue;
+    if(typeof pack?.id!=='string'||!pack.id||pack.systemId!==systemId)continue;
     for(const item of list(pack.entries))if(item?.kind==='item'&&typeof item.id==='string'&&item.id){
       index.set(item.id,{...item,packId:pack.id});
     }

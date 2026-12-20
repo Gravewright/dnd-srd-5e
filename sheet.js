@@ -1,14 +1,18 @@
+import {selectedEdition,matchesEdition,requireEdition} from './edition.js';
 import {ABILITIES,SKILLS,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,heal,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,weaponBonuses,spellRollKind,hitDicePools,automaticFailure} from './rules.js';
 import {rollResult,rollOutcome,heroicDice,heroicReroll} from './automation.js';
 import {createAutomationUI} from './automation-ui.js';
+import {openEffectPresets} from './effect-presets-ui.js';
 import {icon} from './icons.js';
 import {createTabs,sortItemEntries} from './tabs.js';
 import {itemEditor} from './item-editor.js';
-import {acceptsItemDrop,droppedItem,itemDestination,ownedItem} from './item-drop.js';
+import {acceptsItemDrop,droppedItem,itemDestination,ownedItem,requiresAdvancement} from './item-drop.js';
 import {renderMonster} from './monster.js';
 import {chooseAdvancement} from './advancement-ui.js';
 import {removeAdvancement,syncAdvancementLevel} from './advancement.js';
 import {createSheetRefresh} from './sheet-updates.js';
+import {isCharacterFieldEditable,canRemoveCharacterItem} from './character-policy.js';
+import {openCharacterBuilder,openLevelUp,canCreateCharacter} from './character-builder-ui.js';
 
 const SIZE_KEYS={tiny:'sizeTiny',small:'sizeSmall',medium:'sizeMedium',large:'sizeLarge',huge:'sizeHuge',gargantuan:'sizeGargantuan'};
 const ABILITY_LABELS={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
@@ -42,32 +46,34 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   let view=initialView??(isItem ? await api.items.get(context.itemId) : await api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{}));
   if(signal.aborted)return;
   const type=view.type || context.actorType, schema=system.schemas[isItem?'item':type];
+  const compendiumOnly=!isItem&&type==='character';
   const layout=system.layouts[isItem?`items/${type}`:type];
   if(!layout || !schema)throw Error(t('unsupported'));
-  let setting=await storage.table.get('rules'), edition=view.data.rulesEdition || setting?.value?.edition || '2014';
+  let setting=await storage.table.get('rules'), edition=selectedEdition(setting?.value);
+  requireEdition(view.data,edition);
   if(signal.aborted)return;
   let draft=isItem ? defaults(schema,view.data) : derive(view.data,type,schema,edition);
   if(isItem&&view.data.trained===undefined)delete draft.trained;
   if(isItem&&type==='effect'&&!draft.duration)draft.duration={type:'permanent',value:0};
   let name=view.name, changes=0,saved=0,pending,timer,uploadPromise,uploading=false,editing=0,updates,saveState='saved',tab=layout.body.tabs?.[0]?.id;
   const shell=element(doc,'form','gw5-sheet'), notice=element(doc,'p','gw5-notice');notice.role='status';notice.hidden=true;
-  const itemState={tab:'description'};
-  let dropQueue=Promise.resolve(),actionSource;
+  const itemState={tab:'description'};let editionAvailable=true;
+  let dropQueue=Promise.resolve(),actionSource,actionEvent,builderBusy=false;
+  const modalWindows=new Set();
   const work=new Set(),rollWindows=new Map(),pendingResolutions=new Set(),heroicControls=new Set(),advancementWindows=new Set();let heroicBusy=false;
   const registerAdvancement=window=>{notice.hidden=true;advancementWindows.add(window);window.addEventListener('close',()=>advancementWindows.delete(window),{once:true});};
   root.replaceChildren(shell);shell.onsubmit=event=>event.preventDefault();
   const indicators=new Set();let retry,conflicted=false;
-  function status(state=saveState){saveState=state;if(retry)retry.hidden=state!=='error'||conflicted;for(const indicator of indicators){indicator.dataset.state=view.canEdit?state:'readonly';indicator.textContent=t(view.canEdit?{waiting:'autosaveWaiting',saving:'autosaveSaving',saved:'autosaveSaved',error:'autosaveError'}[state]:'readOnly');indicator.title=state==='error'?notice.textContent:t('autosaveHint');}}
+  function status(state=saveState){saveState=state;if(retry)retry.hidden=state!=='error'||conflicted;for(const indicator of indicators){indicator.dataset.state=view.canEdit?state:'readonly';indicator.textContent=t(view.canEdit?{waiting:'autosaveWaiting',saving:'autosaveSaving',saved:'autosaveSaved',error:'autosaveError'}[state]:'readOnly');indicator.title=state==='error'?notice.textContent:'';}}
   function saveIndicator(){const indicator=element(doc,'span','gw5-save-status');indicator.setAttribute('role','status');indicator.setAttribute('aria-live','polite');indicators.add(indicator);status();return indicator;}
-  const error=e=>{if(signal.aborted)return;conflicted=e.code==='conflict';notice.textContent=conflicted?t('conflict'):t('saveError');notice.hidden=false;status('error');};
-  const dropError=e=>{if(signal.aborted)return;notice.textContent=t(e.code==='attunementLimit'?'attunementLimit':e.code==='unsupported_item'?'itemDropUnsupported':'itemDropError');notice.hidden=false;};
+  const error=e=>{if(signal.aborted)return;conflicted=e.code==='conflict';notice.textContent=t(conflicted?'conflict':e.code?.startsWith('source_')?`characterSources.${e.code}`:'saveError');notice.hidden=false;status('error');};
+  const dropError=e=>{if(signal.aborted)return;notice.textContent=t(e.code?.startsWith('source_')?`characterSources.${e.code}`:e.code==='use_level_up'?'character.useLevelUp':e.code==='attunementLimit'?'attunementLimit':e.code==='unsupported_item'?'itemDropUnsupported':'itemDropError');notice.hidden=false;};
   function mark(){ changes++;status('waiting');clearTimeout(timer);timer=setTimeout(()=>void flush().catch(error),450); }
-  function changed(path,value) {
-    if(!view.canEdit)return;
+  function changed(path,value,options={}) {
+    if(!editionAvailable||path==='sheet.rulesEdition'||!view.canEdit||builderBusy||compendiumOnly&&!options.internal&&!isCharacterFieldEditable(path))return;
     if(path==='core.name')name=String(value);else if(isItem){set(draft,path,value);if(['sheet.damage','sheet.healingFormula'].includes(path))delete draft.formulaProfile;if(path.startsWith('sheet.duration.')&&draft.duration){delete draft.duration.remaining;}}else edit(draft,path,value);
     if(!isItem&&path==='sheet.acMode')draft.acModeExplicit=true;
     if(!isItem&&path.startsWith('sheet.skills.')){if(path.endsWith('.prof')&&!value)set(draft,path.replace(/\.prof$/,'.expert'),false);if(path.endsWith('.expert')&&value)set(draft,path.replace(/\.expert$/,'.prof'),true);}
-    if(path==='sheet.rulesEdition')edition=value==='2024'?'2024':'2014';
     if(!isItem)draft=derive(draft,type,schema,edition);
     mark();updateComputed();
   }
@@ -85,6 +91,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     shell.querySelectorAll('[data-gw5-weapon-stat]').forEach(output=>{const entry=[...(draft.weapons||[]),...(draft.attacks||[])].find(item=>item.id===output.dataset.entryId);if(!entry)return;const bonus=weaponBonuses(draft,entry);output.textContent=output.dataset.gw5WeaponStat==='attack'?signed(bonus.attackBonus):(entry.data?.damage||'—')+(bonus.damageBonus?' '+signed(bonus.damageBonus):'');});
   }
   async function drain() {
+    if(!editionAvailable){if(saved!==changes)throw Object.assign(Error('source_edition_mismatch'),{code:'source_edition_mismatch'});return;}
     if(saved!==changes)status('saving');
     while(saved!==changes && !signal.aborted) {
       const revision=changes,data=structuredClone(draft),nextName=name;
@@ -118,6 +125,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     const entryId=opener?.closest('[data-entry-id]')?.dataset.entryId;
     const option=opener?.dataset.gw5Options,label=opener?.getAttribute('aria-label')||opener?.textContent;
     const modal=openModal(api,doc,title,signal,t('close'),opener);editing++;
+    modalWindows.add(modal);modal.addEventListener('close',()=>modalWindows.delete(modal),{once:true});
     modal.addEventListener('gravewright:sheet-flush',event=>event.detail.waitUntil((async()=>{await Promise.all([...work]);await flush();})().catch(e=>{error(e);throw e;})));
     modal.addEventListener('close',()=>{
       editing--;void updates?.resume();for(const indicator of indicators)if(!indicator.isConnected)indicators.delete(indicator);
@@ -133,9 +141,9 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   }
   function button(label,run,disabled=false) {
     const b=element(doc,'button','gw5-button',label);b.type='button';b.disabled=disabled;
-    b.onclick=async()=>{
+    b.onclick=async event=>{
       b.disabled=true;
-      try{let result;const prior=actionSource;try{actionSource=b;result=run();}finally{actionSource=prior;}if(result?.then){work.add(result);try{await result;}finally{work.delete(result);}}}
+      try{let result;const prior=actionSource,priorEvent=actionEvent;try{await refreshEdition();if(!editionAvailable)return;actionSource=b;actionEvent=event;result=run();}finally{actionSource=prior;actionEvent=priorEvent;}if(result?.then){work.add(result);try{await result;}finally{work.delete(result);}}}
       catch(e){error(e);}finally{if(b.isConnected)b.disabled=disabled||heroicControls.has(b)&&(heroicBusy||!draft.inspiration||b.dataset.gw5RollLocked==='true');}
     };
     return b;
@@ -159,34 +167,45 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     else if(node.type==='checkboxField')input.type='checkbox';else if(node.type!=='textArea')input.type='text';
     if(input.type==='checkbox')input.checked=!!value;else input.value=String(value);
     if(node.type==='textArea'){input.rows=3;input.maxLength=10000;}else if(input.type==='text')input.maxLength=1000;
-    input.disabled=!view.canEdit;
+    const locked=compendiumOnly&&(owner!==draft||!isCharacterFieldEditable(path));
+    input.disabled=!view.canEdit||locked;
+    if(locked){wrap.classList.add('gw5-field--compendium');input.title=t('character.compendiumField');}
     if(input.type==='checkbox'){wrap.classList.add('gw5-checkbox');wrap.title=label;}
     input.addEventListener(input.type==='checkbox'||node.type==='selectField'?'change':'input',()=>{
+      if(input.disabled)return;
       if(input.type==='number' && !input.validity.valid)return;
       callback(path,input.type==='checkbox'?input.checked:input.type==='number'?numeric(input.value):input.value);
     },{signal});
     wrap.append(input);return wrap;
   }
   async function refreshEdition() {
-    const current=draft.rulesEdition?undefined:await storage.table.get('rules');const next=draft.rulesEdition||current?.value?.edition||'2014';
-    if(next!==edition){await flush();edition=next;if(!isItem)draft=derive(draft,type,schema,edition);render();}
+    const current=await storage.table.get('rules');if(signal.aborted)return edition;
+    const next=selectedEdition(current?.value),available=matchesEdition(view.data,next)&&(changes===saved||matchesEdition(draft,next));
+    if(!available){
+      editionAvailable=false;clearTimeout(timer);
+      for(const window of modalWindows)window.close(true);
+      const unavailable=element(doc,'p','gw5-notice',t('editionUnavailable'));unavailable.role='status';root.replaceChildren(unavailable);
+      return next;
+    }
+    const restore=!editionAvailable;editionAvailable=true;
+    if(next!==edition||restore){edition=next;if(!isItem)draft=derive(draft,type,schema,edition);root.replaceChildren(shell);render();}
     return edition;
   }
   const lastAttacks=new Map();
   async function roll(actionId,item,ability,overrides={}) {
-    const opener=actionSource||doc.activeElement;
+    const opener=actionSource||doc.activeElement,shortcut=actionEvent?.altKey?'disadvantage':actionEvent?.ctrlKey||actionEvent?.metaKey?'advantage':actionEvent?.shiftKey?'normal':null;
     for(const finish of pendingResolutions)await finish();
-    await refreshEdition();await flush();
+    await refreshEdition();if(!editionAvailable)return;requireEdition(item?.data,edition);await flush();
     const metadata=system.actions[actionId];if(!metadata)return;
     const d=managedModal(t(metadata.label?.startsWith('@')?'roll':metadata.label||'roll'),opener);
     d.classList.add('gw5-roll-modal');
-    let submitting,finishRoll,deferFinish=false;
+    let submitting,finishRoll,retryFinish,deferFinish=false;
     const settle=async()=>{await submitting;if(!deferFinish)await finishRoll?.();};
     rollWindows.set(d,settle);
     d.addEventListener('gravewright:sheet-flush',event=>event.detail.waitUntil(settle()));
     d.addEventListener('close',()=>rollWindows.delete(d),{once:true});
     const form=element(doc,'form','gw5-modal-body');d.append(form);
-    const options={kind:'check',mode:'normal',extraModifier:0,extraDice:'',visibility:'public',critical:lastAttacks.get(item?.id)==='critical',...overrides};
+    const options={kind:'check',mode:metadata.formula.includes('1d20')&&shortcut||'normal',extraModifier:0,extraDice:'',visibility:'public',critical:lastAttacks.get(item?.id)==='critical',...overrides};
     const skill=actionId.startsWith('roll.skill.')?actionId.slice(11):null;
     if(skill)options.skillAbility=skillAbility(draft,skill);
     if(options.concentration){options.kind='save';options.dc=draft.concentration?.pendingDC;}
@@ -202,7 +221,14 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       kind.onchange=()=>{options.kind=kind.value;const title=t(system.actions[`roll.${options.kind}.${ability}`].label);d.querySelector('.gw5-modal-title').firstChild.nodeValue=title;d.setAttribute('aria-label',title);};
     }
     if((ability||actionId.startsWith('roll.save.'))&&!options.concentration)select('saveAgainst','saveAgainst',[['','ordinarySave'],['charmed','conditionCharmed'],['poisoned','conditionPoisoned'],['frightened','conditionFrightened'],['magicalSleep','magicalSleep']]);
-    if(metadata.formula.includes('1d20'))select('mode','dnd5e.ui.modo',[['normal','dnd5e.ui.normal'],['advantage','dnd5e.ui.vantagem'],['disadvantage','dnd5e.ui.desvantagem']]);
+    if(metadata.formula.includes('1d20')){
+      const modes=element(doc,'div','gw5-roll-modes');modes.setAttribute('role','group');modes.setAttribute('aria-label',t('dnd5e.ui.modo'));
+      for(const [value,key] of [['normal','dnd5e.ui.normal'],['advantage','dnd5e.ui.vantagem'],['disadvantage','dnd5e.ui.desvantagem']]){
+        const choice=element(doc,'button','gw5-button',t(key));choice.type='button';choice.dataset.mode=value;choice.setAttribute('aria-pressed',String(options.mode===value));
+        choice.onclick=()=>{options.mode=value;for(const button of modes.children)button.setAttribute('aria-pressed',String(button.dataset.mode===value));updateFormula();};modes.append(choice);
+      }
+      form.append(modes,element(doc,'small','gw5-roll-shortcuts',t('rollShortcuts')));
+    }
     if(actionId.includes('damage')){
       const wrap=element(doc,'label','gw5-checkbox',t('critical')),input=element(doc,'input');input.type='checkbox';input.checked=options.critical;input.onchange=()=>options.critical=input.checked;wrap.append(input);form.append(wrap);
     }
@@ -228,12 +254,17 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       input.oninput=()=>options[key]=type==='number'?numeric(input.value):input.value;wrap.append(input);form.append(wrap);
     }
     select('visibility','dnd5e.ui.visibilidade',[['public','public'],['gm','gm']]);
+    const preview=element(doc,'output','gw5-roll-formula');preview.setAttribute('aria-label',t('rollFormula'));form.append(preview);
+    function updateFormula(){try{const id=ability?`roll.${options.kind}.${ability}`:actionId;preview.textContent=rollFormula({...system.actions[id],id},draft,{...options,item,edition});}catch{preview.textContent=t('rollFormulaInvalid');}}
+    form.addEventListener('input',updateFormula,{signal});form.addEventListener('change',updateFormula,{signal});updateFormula();
+    let rollRequest;
     const message=element(doc,'p','gw5-notice');message.role='alert';message.hidden=true;form.append(message);
     const submit=element(doc,'button','gw5-button',t('roll'));submit.type='submit';form.append(submit);
     form.onsubmit=event=>{
       event.preventDefault();if(submitting)return;
       const task=(async()=>{submit.disabled=true;
       try {
+        if(retryFinish){await retryFinish();return;}
         await refreshEdition();
         const id=ability?`roll.${options.kind}.${ability}`:actionId,action={...system.actions[id],id};
         const context=rollContext(draft,action,{...options,item,edition});options.criticalOnHit=context.critical;
@@ -243,22 +274,25 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         let expression=rollFormula(action,draft,{...options,item,edition});
         if(['damage','healing','temporary'].includes(kind))expression=`max(0, ${expression})`;
         const label=(item?.name || t(action.label) || t('roll')).slice(0,48);
-        let nativeMessage=await api.dice.roll(expression,{label,visibility:options.visibility,requestId:crypto.randomUUID()}),parsed=rollResult(nativeMessage);
+        const payload={label,visibility:options.visibility},signature=JSON.stringify([expression,payload]);
+        if(rollRequest&&rollRequest.signature!==signature)throw Object.assign(new Error('rollRetryUnchanged'),{code:'rollRetryUnchanged'});
+        rollRequest??={signature,requestId:crypto.randomUUID()};
+        let nativeMessage=await api.dice.roll(expression,payload,{requestId:rollRequest.requestId}),parsed=rollResult(nativeMessage);
         for(const control of heroicControls)control.dataset.gw5RollLocked='true';syncHeroic();
         if(options.inspiration){draft.inspiration=false;mark();}
         let finalized,pendingReroll;
-        let applied=false,locked=false,controls;
+        let applied=false,locked=false,controls,changedByRoll=!!options.inspiration;
         const stateful=actionId==='roll.death_save'||options.concentration;
         const concentrationSource=draft.concentration?.sourceId,concentrationCheck=JSON.stringify(draft.concentration?.pendingChecks?.[0]||{dc:draft.concentration?.pendingDC});
         const finish=()=>finalized??=(async()=>{
           if(pendingReroll)await pendingReroll;
           if(!applied){
-            if(actionId==='roll.death_save'&&!draft.death?.dead&&!draft.death?.stable&&numeric(draft.bars?.bar_1?.value)===0)deathSave(draft,parsed);
-            if(options.concentration&&draft.concentration?.active&&draft.concentration.pendingDC&&draft.concentration.sourceId===concentrationSource&&JSON.stringify(draft.concentration.pendingChecks?.[0]||{dc:draft.concentration.pendingDC})===concentrationCheck)concentrationSave(draft,parsed);
+            if(actionId==='roll.death_save'&&!draft.death?.dead&&!draft.death?.stable&&numeric(draft.bars?.bar_1?.value)===0){deathSave(draft,parsed);changedByRoll=true;}
+            if(options.concentration&&draft.concentration?.active&&draft.concentration.pendingDC&&draft.concentration.sourceId===concentrationSource&&JSON.stringify(draft.concentration.pendingChecks?.[0]||{dc:draft.concentration.pendingDC})===concentrationCheck){concentrationSave(draft,parsed);changedByRoll=true;}
             if(actionId.includes('attack'))lastAttacks.set(item?.id,rollOutcome(actionId,parsed,options));
             applied=true;
           }
-          draft=derive(draft,type,schema,edition);mark();await flush();render();
+          if(changedByRoll){draft=derive(draft,type,schema,edition);mark();await flush();render();}
           pendingResolutions.delete(finish);
           if(stateful)controls?.querySelectorAll('[data-heroic-reroll],select,[data-keep-roll]').forEach(control=>{control.disabled=true;control.dataset.gw5RollLocked='true';});
         })().catch(error=>{finalized=undefined;throw error;});
@@ -285,6 +319,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
           if(kind&&!item?.data?.formulaProfile?.manual)automation.applyResult(controls,{kind,total:parsed.total,damageType:item?.data?.damage_type,critical:options.critical,beforeApply:async()=>{locked=true;await finish();controls.querySelectorAll('select,[data-heroic-reroll]').forEach(control=>{control.disabled=true;control.dataset.gw5RollLocked='true';});}});
           if(controls.childElementCount)system.chatRolls.add(nativeMessage.id,controls,signal);
         };
+        retryFinish=async()=>{await finish();show();d.close();};
         deferFinish=!!(stateful&&edition==='2024'&&draft.inspiration&&heroicDice(parsed.result).length);
         if(deferFinish)pendingResolutions.add(finish);else await finish();
         show();d.close();
@@ -292,6 +327,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       })();submitting=task;work.add(task);
       void task.finally(()=>{work.delete(task);submitting=undefined;});
     };
+    if(shortcut)form.requestSubmit();
   }
   function resource(node,owner=draft,callback=changed) {
     const box=element(doc,'div','gw5-resource');
@@ -326,17 +362,17 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     let copy=defaults(system.schemas.item,entry.data),copyName=entry.name;
     if(entry.data?.trained===undefined)delete copy.trained;
     if(entry.type==='effect'&&!copy.duration)copy.duration={type:'permanent',value:0};
-    const embeddedChanged=(path,value)=>{if(!view.canEdit)return;if(path==='core.name')copyName=String(value);else {set(copy,path,value);if(['sheet.damage','sheet.healingFormula'].includes(path))delete copy.formulaProfile;if(path.startsWith('sheet.duration.')&&copy.duration)delete copy.duration.remaining;}commit({...entry,...(path.startsWith('sheet.duration.')?{duration:undefined}:{}),name:copyName,data:structuredClone(copy)},path,value);};
+    const embeddedChanged=(path,value)=>{if(!view.canEdit||compendiumOnly)return;if(path==='core.name')copyName=String(value);else {set(copy,path,value);if(['sheet.damage','sheet.healingFormula'].includes(path))delete copy.formulaProfile;if(path.startsWith('sheet.duration.')&&copy.duration)delete copy.duration.remaining;}commit({...entry,...(path.startsWith('sheet.duration.')?{duration:undefined}:{}),name:copyName,data:structuredClone(copy)},path,value);};
     const embeddedLayout=system.layouts[`items/${entry.type}`];
-    if(embeddedLayout){const editor=itemEditor({doc,t,locale:api.i18n.locale,layout:embeddedLayout,type:entry.type,field,button,modifiers,resource:node=>resource(node,copy,embeddedChanged),changed:embeddedChanged,data:()=>copy,name:()=>copyName,edition:()=>copy.rulesEdition||edition});editor.classList.add('gw5-sheet');form.append(editor);}else form.append(field({type:'textArea',path:'sheet.description',labelKey:'description'},copy,embeddedChanged));
+    if(embeddedLayout){const editor=itemEditor({doc,t,canEdit:view.canEdit&&!compendiumOnly,locale:api.i18n.locale,layout:embeddedLayout,type:entry.type,field,button,modifiers,resource:node=>resource(node,copy,embeddedChanged),changed:embeddedChanged,data:()=>copy,name:()=>copyName,edition:()=>edition});editor.classList.add('gw5-sheet');form.append(editor);}else form.append(field({type:'textArea',path:'sheet.description',labelKey:'description'},copy,embeddedChanged));
     const footer=element(doc,'footer','gw5-footer');footer.append(saveIndicator(),button(t('done'),async()=>{await flush();d.close();}));form.append(footer);
     d.addEventListener('close',()=>onClose(),{once:true});
     form.onsubmit=event=>event.preventDefault();
   }
   function collection(node) {
-    const div=element(doc,'div','gw5-list'), entries=get(draft,node.path,[]);
+    const div=element(doc,'div','gw5-list'), entries=get(draft,node.path,[]).filter(entry=>matchesEdition(entry.data,edition));
     const latest=()=>get(draft,node.path,[]);
-    const updateEntry=(id,change)=>{const list=structuredClone(latest()),index=list.findIndex(item=>item.id===id);if(index<0)return;change(list[index]);changed(node.path,list);};
+    const updateEntry=(id,change)=>{const list=structuredClone(latest()),index=list.findIndex(item=>item.id===id);if(index<0)return;change(list[index]);changed(node.path,list,{internal:true});};
     const weapons=['sheet.weapons','sheet.attacks'].includes(node.path);
     if(weapons){
       div.classList.add('gw5-weapons');const heading=element(doc,'div','gw5-collection-head');
@@ -356,10 +392,11 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       if(weapons){const bonus=weaponBonuses(draft,entry),attack=element(doc,'span','gw5-item-detail',signed(bonus.attackBonus)),dmg=element(doc,'span','gw5-item-detail',(entry.data?.damage||'—')+(bonus.damageBonus?' '+signed(bonus.damageBonus):''));attack.dataset.gw5WeaponStat='attack';dmg.dataset.gw5WeaponStat='damage';attack.dataset.entryId=dmg.dataset.entryId=entry.id;row.append(attack,dmg,element(doc,'span','gw5-item-detail gw5-weapon-range',entry.data?.range||'—'));}
       else for(const column of (node.columns||[]).slice(1)) {if(node.path==='sheet.features'&&column.path==='type')continue;const value=get(entry,column.path,'');if(value!=='')row.append(element(doc,'span','gw5-item-detail',`${t(column.labelKey)}: ${value}`));}
       for(const action of node.row?.actions||[]) {
-        if(action.type==='removeAction')controls.append(iconButton(t(action.labelKey),'trash',()=>removeEntry(node.path,entry.id),!canEdit));
+        if(action.type==='removeAction'&&(!compendiumOnly||canRemoveCharacterItem(draft,node.path,entry.id)))controls.append(iconButton(t(action.labelKey),'trash',()=>removeEntry(node.path,entry.id),!canEdit));
         else if(action.type==='itemAction')controls.append(iconButton(t(action.labelKey),action.action.includes('damage')?'dice':'target',()=>roll(action.action,entry),!view.canEdit));
       }
-      controls.prepend(iconButton(t('edit'),'pencil',()=>editEmbedded(latest().find(item=>item.id===entry.id),(updated,path,value)=>updateEntry(entry.id,item=>{if(path==='core.name')item.name=String(value);else {item.data=structuredClone(updated.data);if(path.startsWith('sheet.duration.'))delete item.duration;}})),!canEdit));
+      if(['sheet.weapons','sheet.attacks','sheet.spells','sheet.inventory','sheet.equipment','sheet.features'].includes(node.path))controls.prepend(button(t('useActivity'),()=>useActivity(node.path,entry),!view.canEdit));
+      if(!compendiumOnly)controls.prepend(iconButton(t('edit'),'pencil',()=>editEmbedded(latest().find(item=>item.id===entry.id),(updated,path,value)=>updateEntry(entry.id,item=>{if(path==='core.name')item.name=String(value);else {item.data=structuredClone(updated.data);if(path.startsWith('sheet.duration.'))delete item.duration;}})),!canEdit));
       if(node.path==='sheet.effects'&&context.tokenId)controls.append(button(t('applyCondition'),async()=>{
         await flush();await api.tokens.addCondition({sceneId:context.sceneId,tokenIds:[context.tokenId],label:entry.name,description:entry.data?.description||'',kind:entry.data?.category==='buff'?'positive':'negative',visibility:'everyone'});
       },!canEdit));
@@ -371,6 +408,10 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   function modifiers(node,owner=()=>draft,callback=changed) {
     const box=element(doc,'div','gw5-list');let rows=get(owner(),node.path,[]);if(!Array.isArray(rows))rows=[];
     const targets=(node.targets||[]).filter(x=>x.id!=='damage.self');
+    if(compendiumOnly){
+      for(const entry of rows){const target=targets.find(candidate=>candidate.id===entry.target);box.append(element(doc,'p','',`${target?t(target.labelKey):entry.target} · ${entry.operation} · ${entry.value}`));}
+      return box;
+    }
     rows.forEach((entry,index)=>{
       const row=element(doc,'div','gw5-row');
       const operations=targets.find(x=>x.id===entry.target)?.operations||targets[0]?.operations||[];
@@ -387,7 +428,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     if(n.type==='itemList')return collection(n);
     if(n.type==='modifierBuilder')return modifiers(n);
     if(n.type==='checkboxTrack')return field({...n,type:'numberField'});
-    if(n.type==='dropZone')return element(doc,'p','gw5-empty',t('effectsHint'));
+    if(n.type==='dropZone')return element(doc,'div');
     if(n.type==='abilityCard'){
       const ability=n.scorePath.split('.')[2],proficient=get(draft,`saves.${ability}.prof`,false);
       const box=element(doc,'div','gw5-ability'),out=element(doc,'output','gw5-mod',signed(get(draft,proficient?`saves.${ability}.bonus`:`abilities.${ability}.checkBonus`,0)));out.dataset.gw5AbilityBonus=ability;out.title=t(proficient?'dnd5e.ui.salvaguarda':'abilityCheck');
@@ -403,7 +444,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       if(Object.hasOwn(SKILLS,skill||'')){
         row.dataset.gw5Skill=skill;
         const input=element(doc,'select','gw5-skill-ability'),label=t('skillAbility',{skill:t(n.labelKey)});
-        input.dataset.gw5Path=`sheet.skills.${skill}.ability`;input.setAttribute('aria-label',label);input.title=label;input.disabled=!view.canEdit;
+        input.dataset.gw5Path=`sheet.skills.${skill}.ability`;input.setAttribute('aria-label',label);input.title=label;input.disabled=!view.canEdit||compendiumOnly;
         for(const ability of ABILITIES){const option=element(doc,'option','',t(`dnd5e.abbr.${ABILITY_ABBR[ability]}`));option.value=ability;option.title=t(ABILITY_LABELS[ability]);input.append(option);}
         input.value=skillAbility(draft,skill);input.addEventListener('change',()=>changed(input.dataset.gw5Path,input.value),{signal});row.append(input);
       }
@@ -441,6 +482,13 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     const parts=type==='monster'?[sizeLabel(draft.size),draft.type,draft.alignment,draft.cr?`${t('cr')} ${draft.cr}`:'']:[draft.class,`${t('level')} ${draft.level}`,draft.race,draft.background];
     for(const part of parts.filter(value=>typeof value==='string'&&value.trim()))details.append(element(doc,'span','',part));
     identity.append(details);
+    if(compendiumOnly){
+      const actions=element(doc,'div','gw5-character-actions');
+      const create=button(t('character.new'),()=>{void runCharacterBuilder('create').catch(error);},!view.canEdit||!canCreateCharacter(draft));
+      create.dataset.gw5CharacterAction='create';if(!canCreateCharacter(draft))create.title=t('character.existingHelp');
+      const levelUp=button(t('character.levelUp'),()=>{void runCharacterBuilder('level').catch(error);},!view.canEdit||canCreateCharacter(draft)||numeric(draft.level)>=20);
+      levelUp.dataset.gw5CharacterAction='level';actions.append(create,levelUp);identity.append(actions);
+    }
     const personality=get(draft,'sheet.traits.personality','');
     if(typeof personality==='string'&&personality.trim())identity.append(element(doc,'p','gw5-header-quote',personality.split('\n')[0].slice(0,140)));
     const editIdentity=iconButton(t('editIdentity'),'pencil',()=>{
@@ -452,10 +500,9 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   }
   function openRules(){
     const modal=managedModal(t('settings')),body=element(doc,'div','gw5-modal-body');modal.append(body);
-    body.append(field({path:'sheet.rulesEdition',type:'selectField',labelKey:'documentEdition',options:[{value:'2014',labelKey:'edition2014'},{value:'2024',labelKey:'edition2024'}]}),field({path:'sheet.exhaustion',type:'numberField',labelKey:'exhaustion'}));
+    body.append(element(doc,'span','gw5-document-edition',t('edition'+edition)),field({path:'sheet.exhaustion',type:'numberField',labelKey:'exhaustion'}));
     const inspiration=field({path:'sheet.inspiration',type:'checkboxField',labelKey:edition==='2024'?'heroicInspiration':'inspiration'});inspiration.title=t(edition==='2024'?'heroicInspirationHelp':'inspirationHelp');body.append(inspiration);
     const speed=element(doc,'p','gw5-speed',`${t('speed')}: ${effectiveSpeed(draft,edition)}`);
-    body.querySelector('select').addEventListener('change',()=>{const label=t(edition==='2024'?'heroicInspiration':'inspiration');inspiration.firstChild.nodeValue=label;inspiration.querySelector('input').setAttribute('aria-label',label);inspiration.title=t(edition==='2024'?'heroicInspirationHelp':'inspirationHelp');},{signal});
     for(const event of ['input','change'])body.addEventListener(event,()=>{speed.textContent=`${t('speed')}: ${effectiveSpeed(draft,edition)}`;},{signal});
     body.append(speed);
     automation.settings(body);
@@ -508,7 +555,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     const box=element(doc,'section','gw5-portrait-framing');box.append(element(doc,'h3','',t('portraitFraming')));
     const frame=element(doc,'div','gw5-portrait-preview'),image=element(doc,'img','gw5-portrait-preview-image');image.src=view.portraitUrl||view.tokenUrl;image.alt='';image.style.objectPosition=portraitPosition();frame.append(image);
     const original=shell.querySelector('.gw5-portrait')?.getBoundingClientRect();frame.style.aspectRatio=original?.width&&original.height?String(original.width/original.height):'8 / 3';
-    box.append(frame,element(doc,'p','gw5-empty',t('portraitFocusHint')));
+    box.append(frame);
     const sliders=[];
     for(const [index,axis] of ['x','y'].entries()){
       const path=`sheet.portraitFocus.${axis}`,label=t(axis==='x'?'portraitPositionX':'portraitPositionY'),wrap=element(doc,'label','gw5-focus-control',label),input=element(doc,'input'),value=element(doc,'output');
@@ -519,6 +566,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     return box;
   }
   function render() {
+    if(!editionAvailable)return;
     if(signal.aborted)return;
     shell.replaceChildren();shell.append(notice);
     if(!isItem)shell.append(header());
@@ -530,10 +578,10 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         const actions=element(doc,'div','gw5-nav-actions');
         const token=button(t('token'),()=>{});token.prepend(icon(doc,'token'));token.dataset.gw5Options='token';
         token.onclick=()=>{const modal=managedModal(t('tokenOptions')),body=element(doc,'div','gw5-modal-body');modal.append(body);const options=tokenOptions();options.open=true;body.append(options,saveIndicator());};
-        actions.append(token);
+        actions.append(token,button(t('effectPresets.title'),async()=>{await flush();await openEffectPresets({api,doc,signal,system,source:{actorId:context.actorId,tokenId:context.tokenId},openModal:managedModal});},!view.canEdit));
         for(const kind of ['short','long']){
           const rest=button(t(kind==='short'?'shortRest':'longRest'),async()=>{
-            await refreshEdition();await flush();
+            await refreshEdition();if(!editionAvailable)return;await flush();
             const prior=actionSource;try{actionSource=rest;automation.rest(kind);}finally{actionSource=prior;}
           },!view.canEdit);
           rest.prepend(icon(doc,kind==='short'?'sun':'moon'));rest.classList.add('gw5-rest-action');rest.dataset.gw5Rest=kind;actions.append(rest);
@@ -563,36 +611,57 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       }else if(tab==='main'&&type==='monster'){content.classList.add('gw5-monster-body');content.append(renderMonster({doc,t,node,field,button,iconButton,resource,layout,sortSkills:entries=>sortSkillEntries(entries,t,api.i18n.locale),draft:()=>draft,view:()=>view,edition:()=>edition,roll,changed,flush,openModal:managedModal,saveIndicator,onUpdate:render,sizeLabel}));}
       else content.append(...renderTab(tab,entries));
       shell.append(content);
-    }else {draft.rulesEdition??=edition;shell.append(itemEditor({doc,t,locale:api.i18n.locale,layout,type,field,button,modifiers,resource,changed,data:()=>draft,name:()=>name,edition:()=>draft.rulesEdition||edition,state:itemState}));}
-    const footer=element(doc,'footer','gw5-footer');for(const indicator of indicators)if(!indicator.isConnected)indicators.delete(indicator);retry=button(t('retrySave'),flush,!view.canEdit);retry.classList.add('gw5-save-retry');footer.append(element(doc,'small','','DnD 5e SRD · 0.1.2'),saveIndicator(),retry);status();shell.append(footer);
+    }else {draft.rulesEdition??=edition;shell.append(itemEditor({doc,t,canEdit:view.canEdit,locale:api.i18n.locale,layout,type,field,button,modifiers,resource,changed,data:()=>draft,name:()=>name,edition:()=>edition,state:itemState}));}
+    const footer=element(doc,'footer','gw5-footer');for(const indicator of indicators)if(!indicator.isConnected)indicators.delete(indicator);retry=button(t('retrySave'),flush,!view.canEdit);retry.classList.add('gw5-save-retry');footer.append(element(doc,'small','','DnD 5e SRD'),saveIndicator(),retry);status();shell.append(footer);
   }
-  const automation=createAutomationUI({doc,t,field,button,api,context,modal:managedModal,data:()=>draft,edition:()=>edition,canEdit:()=>view.canEdit,changed,roll,commit:async next=>{draft=derive(next===undefined?draft:structuredClone(next),type,schema,edition);mark();await flush();render();}});
+  const automation=createAutomationUI({doc,t,field,button,api,context,compendiumOnly,modal:managedModal,data:()=>draft,edition:()=>edition,canEdit:()=>view.canEdit,changed,roll,commit:async next=>{draft=derive(next===undefined?draft:structuredClone(next),type,schema,edition);mark();await flush();render();}});
   function advancementParent(id){return Object.values(draft.advancementLedger?.parents||{}).find(parent=>parent.owned?.[0]===id);}
   async function removeEntry(path,id){
-    if(!view.canEdit)return;
+    if(!view.canEdit||compendiumOnly&&!canRemoveCharacterItem(draft,path,id))return;
     const parent=advancementParent(id);
     if(parent){const catalog=await system.catalog({draft,item:parent.item,operation:'remove'});if(signal.aborted)return;draft=derive(removeAdvancement(draft,parent.id,catalog).data,type,schema,edition);mark();}
-    else changed(path,get(draft,path,[]).filter(item=>item.id!==id));
+    else changed(path,get(draft,path,[]).filter(item=>item.id!==id),{internal:true});
     render();
   }
+  const rollHitPoints=async ({expression,requestId,signal})=>rollResult(await api.dice.roll(expression,{label:t('rollHitPoints'),visibility:'public'},{requestId,signal})).total;
+  const rollAbilityScores=async ({expression,requestId,signal})=>rollResult(await api.dice.roll(expression,{label:t('builderRollAbilities'),visibility:'public'},{requestId,signal})).total;
+  async function runCharacterBuilder(mode){
+    if(!compendiumOnly||!view.canEdit||builderBusy)return;
+    builderBusy=true;shell.inert=true;
+    try{
+      await refreshEdition();if(!editionAvailable)return;await flush();
+      const before=JSON.stringify(draft),version=view.version,sheetVersion=view.sheetVersion;
+      const launch=mode==='create'?openCharacterBuilder:openLevelUp;
+      const plan=await launch({doc,t,modal:managedModal,draft:structuredClone(draft),edition,type,role:context.role,canEdit:view.canEdit,signal,sources:system.characterSources,catalog:system.characterSources.catalog,rollHitPoints,rollAbilityScores,onOpen:registerAdvancement,normalize:data=>derive(data,type,schema,edition)});
+      if(!plan||signal.aborted)return;
+      status('saving');
+      const current=await api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{});
+      if(!current.canEdit||current.version!==version||current.sheetVersion!==sheetVersion||JSON.stringify(draft)!==before)throw Object.assign(Error('conflict'),{code:'conflict'});
+      await system.characterSources.assertCurrent(plan.sourceGeneration);
+      if(signal.aborted)return;
+      draft=derive(plan.data,type,schema,edition);mark();await flush();render();
+    }finally{builderBusy=false;shell.inert=false;void updates?.resume();}
+  }
   function advanceClass(id){
+    if(compendiumOnly){void runCharacterBuilder('level').catch(error);return;}
     const parent=advancementParent(id);if(!view.canEdit||parent?.type!=='class')return;
     // The choice modal owns a private draft; do not put its lifetime in the modal save queue.
     void (async()=>{
-      const catalog=await system.catalog({draft,item:parent.item,operation:'sync'}),plan=await chooseAdvancement({doc,t,modal:managedModal,draft:structuredClone(draft),item:parent.item,catalog,signal,options:{classLevel:parent.classLevel,type,edition,update:true,onOpen:registerAdvancement},planner:(data,item,catalog,answers,options)=>syncAdvancementLevel(data,parent.id,options.classLevel,catalog,answers)});
+      const catalog=await system.catalog({draft,item:parent.item,operation:'sync'}),plan=await chooseAdvancement({doc,t,rollHitPoints,modal:managedModal,draft:structuredClone(draft),item:parent.item,catalog,signal,options:{classLevel:parent.classLevel,type,edition,update:true,onOpen:registerAdvancement},planner:(data,item,catalog,answers,options)=>syncAdvancementLevel(data,parent.id,options.classLevel,catalog,answers)});
       if(!plan||signal.aborted)return;draft=derive(plan.data,type,schema,edition);mark();render();
     })().catch(error);
   }
-  const renderTab=createTabs({doc,t,field,node,button,iconButton,signal,api,context,roll,cast:automation.cast,editEmbedded,flush,changed,error,dropError,removeEntry,advanceClass,advancementParent,openModal:managedModal,layout,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,edition:()=>edition});
+  async function useActivity(path,item){await refreshEdition();if(!editionAvailable)return;requireEdition(item?.data,edition);await flush();const maps=context.sceneId?null:await api.maps.state();return system.activityUI.open({doc,source:{actorId:context.actorId,tokenId:context.tokenId||null,sceneId:context.sceneId||maps?.navigatingMapId||maps?.activeMapId},collection:path.replace(/^sheet\./,''),item});}
+  const renderTab=createTabs({doc,t,field,node,button,iconButton,signal,api,context,compendiumOnly,roll,useActivity,cast:automation.cast,editEmbedded,flush,changed,error,dropError,removeEntry,advanceClass,advancementParent,openModal:managedModal,layout,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,edition:()=>edition});
   if(!isItem){
     const destination=item=>itemDestination(layout,item,{edition,role:context.role,canEdit:view.canEdit});
     const surface=root.closest('.gw-window')||root;
     surface.addEventListener('dragover',event=>{
-      if(!view.canEdit||!acceptsItemDrop(event.dataTransfer,context))return;
+      if(!view.canEdit||builderBusy||!acceptsItemDrop(event.dataTransfer,context))return;
       event.preventDefault();event.dataTransfer.dropEffect='copy';
     },{signal});
     surface.addEventListener('drop',event=>{
-      if(!view.canEdit||!acceptsItemDrop(event.dataTransfer,context))return;
+      if(!view.canEdit||builderBusy||!acceptsItemDrop(event.dataTransfer,context))return;
       event.preventDefault();event.stopPropagation();
       // Read the payload while the browser's drag data store is still available.
       const payloads=new Map([...event.dataTransfer.types].map(type=>[type,event.dataTransfer.getData(type)]));
@@ -601,19 +670,29 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         if(signal.aborted)return;
         await refreshEdition();
         if(signal.aborted)return;
-        const item=await droppedItem(transfer,{api,context,accepts:item=>!signal.aborted&&!!destination(item),t});
+        let item;
+        if(compendiumOnly){
+          const raw=transfer.getData('application/x-gravewright-compendium');
+          const ref=raw?JSON.parse(raw):null;
+          if(!ref||ref.campaign!==context.tableId||ref.kind!=='item'||typeof ref.id!=='string'||typeof ref.packId!=='string')throw Object.assign(Error('unsupported_item'),{code:'unsupported_item'});
+          item={...await system.characterSources.read(ref,{edition}),canOpen:true,canEdit:false};
+        }else item=await droppedItem(transfer,{api,context,accepts:item=>!signal.aborted&&!!destination(item),t});
         if(signal.aborted)return;
+        const sourceGeneration=compendiumOnly?system.characterSources.generation:undefined;
         const target=destination(item);
         if(!target||!item.canOpen)throw Object.assign(Error(t('itemDropUnsupported')),{code:'unsupported_item'});
+        if(compendiumOnly&&item.type==='class'&&!item.data?.isSubclass&&!item.data?.subclass&&item.data?.classType!=='subclass'&&Object.values(draft.advancementLedger?.parents||{}).some(parent=>parent.type==='class'))throw Object.assign(Error('use_level_up'),{code:'use_level_up'});
         let entry;
-        if(type==='character'&&(['race','background','class'].includes(item.type)||item.data?.advancement?.length)){
+        if(type==='character'&&requiresAdvancement(item)){
           notice.textContent=t('advancementLoading');notice.hidden=false;
-          const catalog=await system.catalog({draft,item,operation:'drop'}),plan=await chooseAdvancement({doc,t,modal:managedModal,draft:structuredClone(draft),item,catalog,options:{type,edition,role:context.role,onOpen:registerAdvancement},signal});
+          const catalog=await system.characterSources.catalog({draft,item,operation:'drop'}),plan=await chooseAdvancement({doc,t,rollHitPoints,modal:managedModal,draft:structuredClone(draft),item,catalog,options:{type,edition,role:context.role,classLevel:1,promptLevel:false,onOpen:registerAdvancement},signal});
           notice.hidden=true;
           if(!plan||signal.aborted)return;
+          await system.characterSources.assertCurrent(sourceGeneration);
+          if(signal.aborted)return;
           draft=derive(plan.data,type,schema,edition);mark();const parent=draft.advancementLedger?.parents?.[plan.parentId];entry=['features','spells','weapons','inventory','equipment','effects'].flatMap(key=>draft[key]||[]).find(entry=>entry.id===parent?.owned?.[0]);
           if(plan.warnings?.length){notice.textContent=t('advancementManualNotice');notice.hidden=false;}
-        }else {entry=ownedItem(item,draft);changed(target.path,[...get(draft,target.path,[]),entry]);}
+        }else {entry=ownedItem(item,draft);changed(target.path,[...get(draft,target.path,[]),entry],{internal:true});}
         tab=target.tab;renderTab.revealItem?.(target.path);render();
         const row=entry&&shell.querySelector(`[data-entry-id="${entry.id}"]`);
         row?.classList.add('gw5-item--added');row?.scrollIntoView({block:'nearest'});
@@ -622,10 +701,10 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     },{signal});
   }
   render();
-  const unsubscribe=api.i18n.onChange(()=>render());signal.addEventListener('abort',unsubscribe,{once:true});
+  const unsubscribe=api.i18n.onChange(()=>{if(editionAvailable)render();});signal.addEventListener('abort',unsubscribe,{once:true});
   const changedEdition=()=>void refreshEdition().catch(error);system.listeners.add(changedEdition);signal.addEventListener('abort',()=>system.listeners.delete(changedEdition),{once:true});
   if(!isItem){
-    updates=createSheetRefresh({context,signal,current:()=>view,busy:()=>pending||uploading||editing||changes!==saved,
+    updates=createSheetRefresh({context,signal,current:()=>view,busy:()=>pending||uploading||editing||builderBusy||changes!==saved,
       read:()=>api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{}),error,
       apply:current=>{if(current.sheetVersion!==view.sheetVersion||current.version!==view.version||current.canEdit!==view.canEdit){view=current;draft=derive(view.data,type,schema,edition);name=view.name;render();}}});
     const release=system.actorUpdates?system.actorUpdates.subscribe(updates.invalidate):api.events.on('actors.changed',updates.invalidate);

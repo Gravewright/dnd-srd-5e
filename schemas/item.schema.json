@@ -6,7 +6,8 @@
     "weaponGroup": {"type": "string"},
     "baseWeapon": {"type": "string"},
     "proficiencyMode": {"type": "string", "enum": ["class", "manual"]},
-    "advancement": {"type": "array", "items": {"type": "object"}},
+    "advancement": {"anyOf": [{"type": "array", "items": {"type": "object"}}, {"type": "object"}]},
+    "activities": {"type": "array", "maxItems": 16, "items": {"type": "object"}},
     "mechanicalTraits": {"type": "object"},
     "attack_ability": {
       "type": "string",

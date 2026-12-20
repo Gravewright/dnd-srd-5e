@@ -1,4 +1,4 @@
-"""Serve a disposable DnD table on the unchanged released VTT 0.2.3."""
+"""Serve a disposable DnD table, optionally on an explicitly selected current host."""
 from __future__ import annotations
 
 import argparse
@@ -26,10 +26,10 @@ def host_root(value=None, *, allow_current=False):
         root=candidate.resolve()
         if (root/'manage.py').is_file() and (root/'gravewright/modules').is_dir():
             version=tomllib.loads((root/'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
-            if version!='0.2.3' and not allow_current:
-                raise RuntimeError('Use the released Gravewright VTT 0.2.3 checkout for this compatibility fixture.')
+            if version!='0.4.5' and not allow_current:
+                raise RuntimeError('Use the released Gravewright VTT 0.4.5 checkout for this compatibility fixture.')
             return root
-    raise RuntimeError('Pass --host-root or set GRAVEWRIGHT_TEST_HOST_ROOT to the released VTT 0.2.3.')
+    raise RuntimeError('Pass --host-root or set GRAVEWRIGHT_TEST_HOST_ROOT to the released VTT 0.4.5.')
 
 
 def available_port(preferred):
@@ -57,7 +57,7 @@ def configure_environment(root,fixture,port):
     sys.path.insert(0,str(root))
 
 
-def create_fixture(root,fixture,archive,translator_archive=None):
+def create_fixture(root,fixture,archive,translator_archive=None,content_archive=None):
     from zipfile import ZipFile
     from jsonschema.validators import validator_for
     schema=json.loads((root/'gravewright/modules/contracts/schemas/manifest.json').read_text(encoding='utf-8'))
@@ -108,12 +108,18 @@ def create_fixture(root,fixture,archive,translator_archive=None):
     if translator_archive:
         translator=host().install_local(translator_archive.read_bytes(),expected_type='module')
         if translator['id']!='gravewright.translator':raise RuntimeError('Use the official Translator package for locale reviews.')
-        client=Client();client.force_login(users['gm'])
-        response=client.post('/api/module-packages/activation',{'id':translator['id'],'version':translator['version'],'enabled':True},content_type='application/json')
-        if response.status_code!=200:raise RuntimeError(f'Translator fixture activation failed: {response.content.decode()}')
+        selected=ModuleSet.objects.get(campaign=campaign)
+        selected.modules={**selected.modules,translator['id']:translator['version']}
+        selected.save(update_fields=['modules'])
+    content=None
+    if content_archive:
+        content=host().install_local(content_archive.read_bytes(),expected_type='module')
+        selected=ModuleSet.objects.get(campaign=campaign)
+        selected.modules={**selected.modules,content['id']:content['version']}
+        selected.save(update_fields=['modules'])
     sessions['editor']=sessions['player']
     return {'kind':'dnd-isolated-review','fixture':str(fixture),'host':str(root),'module':str(MODULE),
-            'package':{'id':package['id'],'version':package['version']},'campaign':str(campaign.pk),'table':str(campaign.pk),
+            'package':{'id':package['id'],'version':package['version']},'content':content['id'] if content else None,'campaign':str(campaign.pk),'table':str(campaign.pk),
             'actor':str(actor.pk),'monster':str(monster.pk),'scene':str(scene.pk),
             'linkedToken':str(linked.pk),'snapshotToken':str(snapshot.pk),'monsterToken':str(enemy.pk),
             'users':{name:str(user.pk) for name,user in users.items()},'sessions':sessions}
@@ -125,6 +131,7 @@ def main():
     parser.add_argument('--allow-current-host',action='store_true',help='Opt in to testing the explicitly selected current host.')
     parser.add_argument('--archive',type=Path,default=default_archive())
     parser.add_argument('--translator-archive',type=Path,help='Optional official Translator ZIP for native locale preferences.')
+    parser.add_argument('--content-archive',type=Path,help='Optional private content ZIP, installed only in this disposable fixture.')
     parser.add_argument('--fixture',type=Path)
     parser.add_argument('--seed',type=Path)
     parser.add_argument('--port',type=int,default=30029)
@@ -137,7 +144,7 @@ def main():
     if not archive.is_file():raise RuntimeError(f'Build the DnD archive first: {archive}')
     port=available_port(args.port)
     configure_environment(root,fixture,port)
-    seed=create_fixture(root,fixture,archive,args.translator_archive.resolve() if args.translator_archive else None)
+    seed=create_fixture(root,fixture,archive,args.translator_archive.resolve() if args.translator_archive else None,args.content_archive.resolve() if args.content_archive else None)
     seed['base']=f'http://127.0.0.1:{port}'
     seed_file=(args.seed or fixture/'seed.json').resolve()
     seed_file.parent.mkdir(parents=True,exist_ok=True)

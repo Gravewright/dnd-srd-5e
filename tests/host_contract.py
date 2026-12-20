@@ -92,6 +92,12 @@ class ReleasedHostContractTests(TestCase):
         actor.refresh_from_db()
         self.assertEqual(actor.data, original)
 
+    def select_edition(self, edition):
+        from gravewright.modules.models import ModuleSet, ModuleValue
+        row = ModuleValue.objects.filter(campaign=self.campaign, module_id=self.manifest['id'], user_key='', key='rules').first()
+        self.engine.storage(self.campaign.pk, self.manifest['id'], '', ModuleSet.objects.get(campaign=self.campaign).revision,
+                            'set', 'rules', {'edition': edition}, row.revision if row else None)
+
     def test_licensed_compendiums_keep_contents_permissions_and_campaign_data(self):
         from gravewright.items.models import Item
         from gravewright.actors.services import sheet
@@ -99,19 +105,23 @@ class ReleasedHostContractTests(TestCase):
         authored = {'rulesEdition': '2014', 'notes': 'User authored campaign data',
                     'customField': {'keep': True}, 'bars': {'bar_1': {'value': 11, 'max': 20}}}
         actor = Actor.objects.create(campaign=self.campaign, name='Existing character', type='character', data=authored)
-        directory = invoke(self.campaign.pk, self.gm.pk, 'compendiums', 'state', {})
-        packs = [pack for pack in directory['packs'] if pack.get('systemId') == self.manifest['id']]
-        item_packs = [pack for pack in packs if pack['entries'][0]['kind'] == 'item']
-        monster_packs = [pack for pack in packs if pack['entries'][0]['kind'] == 'actor']
-        self.assertEqual(len(packs), 22)
-        self.assertEqual(len(item_packs), 20)
-        self.assertEqual(sum(len(pack['entries']) for pack in item_packs), 2535)
-        self.assertEqual(len(monster_packs), 2)
-        self.assertEqual(sorted(len(pack['entries']) for pack in monster_packs), [317, 330])
-        # The optional folder declaration for VTT 0.3.8 is accepted and ignored here.
-        self.assertFalse(any('folder' in pack for pack in packs))
-        visible_ids = {pack['id'] for pack in item_packs} if os.environ['DND_TEST_HOST_VERSION'] in {'0.3.5', '0.3.7'} else set()
-        self.assertEqual({pack['id'] for pack in invoke(self.campaign.pk, self.player.pk, 'compendiums', 'state', {})['packs']}, visible_ids)
+        # The table edition limits the catalog; switching reveals the other one intact.
+        seen, visible = {}, {}
+        for edition, monsters in (('2024', 330), ('2014', 317)):
+            self.select_edition(edition)
+            directory = invoke(self.campaign.pk, self.gm.pk, 'compendiums', 'state', {})
+            packs = [pack for pack in directory['packs'] if pack.get('systemId') == self.manifest['id']]
+            item_packs = [pack for pack in packs if pack['entries'][0]['kind'] == 'item']
+            monster_packs = [pack for pack in packs if pack['entries'][0]['kind'] == 'actor']
+            self.assertEqual((len(packs), len(item_packs)), (11, 10))
+            self.assertEqual([len(pack['entries']) for pack in monster_packs], [monsters])
+            seen[edition] = sum(len(pack['entries']) for pack in item_packs)
+            visible[edition] = {pack['id'] for pack in item_packs}
+            self.assertEqual({pack['id'] for pack in invoke(self.campaign.pk, self.player.pk, 'compendiums', 'state', {})['packs']},
+                             visible[edition])
+        self.assertEqual(sum(seen.values()), 2535)
+        self.assertFalse(visible['2014'] & visible['2024'])
+        visible_ids = visible['2014']
         first = packs[0]
         payload = {'packId': first['id'], 'id': first['entries'][0]['id']}
         actual = invoke(self.campaign.pk, self.gm.pk, 'compendiums', 'read', payload, uuid.uuid4())
@@ -129,4 +139,11 @@ class ReleasedHostContractTests(TestCase):
             invoke(self.campaign.pk, self.player.pk, 'compendiums', 'import', payload, uuid.uuid4())
         self.assertEqual(denied.exception.code, 'permission_denied')
         self.assertFalse(Item.objects.filter(campaign=self.campaign).exists())
+        self.assertEqual(sheet(self.campaign.pk, self.gm.pk, actor.pk)['data'], authored)
+        self.select_edition('2024')
+        with self.assertRaises(Exception):
+            sheet(self.campaign.pk, self.gm.pk, actor.pk)
+        actor.refresh_from_db()
+        self.assertEqual(actor.data, authored, 'Hidden documents keep their data')
+        self.select_edition('2014')
         self.assertEqual(sheet(self.campaign.pk, self.gm.pk, actor.pk)['data'], authored)

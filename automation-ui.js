@@ -1,4 +1,5 @@
 import {numeric,damage,heal,grantTemporaryHP,stabilize,endConcentration,hitDicePools,restEligibility,spendHitDie,finishShortRest,longRest,spellCast} from './rules.js';
+import {matchesEdition} from './edition.js';
 import {rollResult} from './automation.js';
 
 export const CONDITION_IDS=['blinded','charmed','deafened','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious','surprised'];
@@ -26,7 +27,7 @@ export function createAutomationUI(env) {
       const path=data().hitDicePools?.length?`sheet.hitDicePools.${index}`:'sheet.hitDice';
       row.append(field({type:'selectField',path:path+'.die',labelKey:'hitDiceDie',options:[6,8,10,12].map(die=>({value:'d'+die,labelKey:'dieD'+die}))}),field({type:'numberField',path:path+'.value',labelKey:'available'}),field({type:'numberField',path:path+'.max',labelKey:'maximum'}));content.append(row);
     }
-    content.append(button(t('addHitDicePool'),()=>{const pools=structuredClone(data().hitDicePools?.length?data().hitDicePools:[{...data().hitDice,id:'primary'}]);pools.push({id:crypto.randomUUID(),die:'d8',value:0,max:0});env.changed('sheet.hitDicePools',pools);window.close();hitDiceSettings();},!canEdit()));
+    if(!env.compendiumOnly)content.append(button(t('addHitDicePool'),()=>{const pools=structuredClone(data().hitDicePools?.length?data().hitDicePools:[{...data().hitDice,id:'primary'}]);pools.push({id:crypto.randomUUID(),die:'d8',value:0,max:0});env.changed('sheet.hitDicePools',pools);window.close();hitDiceSettings();},!canEdit()));
     content.append(button(t('done'),async()=>{await commit();window.close();}));
   }
 
@@ -57,13 +58,12 @@ export function createAutomationUI(env) {
       if(value)window.querySelectorAll('button,input,select').forEach(control=>control.disabled=true);
     };
     const slotTotal=value=>Object.values(value.slots||{}).reduce((sum,slot)=>sum+numeric(slot?.value),0)+numeric(value.pactSlots?.value);
-    const resourceTotal=value=>['features','inventory','weapons','equipment','spells'].flatMap(key=>value[key]||[]).reduce((sum,item)=>sum+numeric(item.data?.uses?.value),0)+Object.values(value.resources||{}).reduce((sum,resource)=>sum+numeric(resource?.value),0);
+    const resourceTotal=value=>['features','inventory','weapons','equipment','spells'].flatMap(key=>value[key]||[]).filter(item=>matchesEdition(item.data,restEdition)).reduce((sum,item)=>sum+numeric(item.data?.uses?.value),0)+Object.values(value.resources||{}).reduce((sum,resource)=>sum+numeric(resource?.value),0);
     function draw(focusPool){
       if(closed)return;
       content.replaceChildren();window.setAttribute('aria-busy',String(busy));
       window.querySelector('.gw5-close').disabled=busy;
-      content.append(create(doc,'p','gw5-empty',t(kind==='long'?'restConfirm':'shortRestHelp')));
-      const note=create(doc,'p','gw5-rest-note',t(confirmed?'rest.confirmedHelp':kind==='short'?'rest.previewHelp':'rest.confirmHelp'));content.append(note);
+      if(confirmed)content.append(create(doc,'p','gw5-rest-note',t('rest.confirmedHelp')));
       const pools=hitDicePools(staged);
       if(kind==='long'){
         const food=check(content,'foodAndDrink');food.dataset.gw5RestFood='';food.checked=foodAndDrink;food.disabled=!!confirmed||busy||!canEdit();
@@ -156,8 +156,12 @@ export function createAutomationUI(env) {
     const action=select(content,'castingAction',[['action','action'],['bonus','bonusAction'],['reaction','reaction'],['long','longCastingTime']],item.data?.actionType||'action');
     const slot=select(content,'slotLevel',Array.from({length:Math.max(1,10-Math.max(1,level))},(_,i)=>[Math.max(1,level)+i,'spellLevel'+(Math.max(1,level)+i)]),Math.max(1,level));
     const pool=select(content,'spellSlotPool',[['spell','spellSlots'],['pact','pactMagic']],'spell');
-    const info=create(doc,'p','gw5-empty');content.append(info);
-    function refresh(){slot.disabled=!canEdit()||mode.value!=='normal'||level===0||pool.value==='pact';pool.disabled=!canEdit()||mode.value!=='normal'||level===0;info.textContent=mode.value==='innate'?`${t('castInnateHelp')} ${numeric(item.data?.uses?.value)} / ${numeric(item.data?.uses?.max)}`:t(level===0?'cantripNoSlot':mode.value==='ritual'?'ritualCastHelp':mode.value==='free'?'freeCastHelp':'castHelp');}
+    const info=create(doc,'p','gw5-empty');
+    function refresh(){
+      slot.disabled=!canEdit()||mode.value!=='normal'||level===0||pool.value==='pact';pool.disabled=!canEdit()||mode.value!=='normal'||level===0;
+      const message=mode.value==='innate'?`${t('castInnateHelp')} · ${numeric(item.data?.uses?.value)} / ${numeric(item.data?.uses?.max)}`:level===0?t('cantripNoSlot'):mode.value==='ritual'?t('ritualCastHelp'):'';
+      info.textContent=message;if(message){if(!info.parentElement)pool.parentElement.after(info);}else info.remove();
+    }
     for(const input of [mode,pool])input.onchange=refresh;refresh();
     content.append(button(t('castSpell'),()=>run(content,async()=>{
       const slotLevel=mode.value!=='normal'?level:level===0?0:pool.value==='pact'?numeric(data().pactSlots?.level):numeric(slot.value);

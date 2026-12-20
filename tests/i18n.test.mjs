@@ -118,9 +118,9 @@ test('real system activation registers translations for mounts and reopening, th
   const first=new Lifetime(),reopened=new Lifetime();
   t.after(()=>first.close());t.after(()=>reopened.close());
   const firstSurface=createTranslator(moduleId,first),secondSurface=createTranslator(moduleId,reopened);
-  assert.equal(firstSurface.t('rest.previewHelp'),catalogs['pt-BR']['rest.previewHelp']);
+  assert.equal(firstSurface.t('shortRest'),catalogs['pt-BR']['shortRest']);
   await first.close();
-  assert.equal(secondSurface.t('rest.previewHelp'),catalogs['pt-BR']['rest.previewHelp']);
+  assert.equal(secondSurface.t('shortRest'),catalogs['pt-BR']['shortRest']);
   locale('es');
   assert.equal(secondSurface.t('longRest'),message('es','longRest'));
   await life.close();

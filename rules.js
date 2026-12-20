@@ -1,3 +1,4 @@
+import {matchesEdition,requireEdition} from './edition.js';
 // Original Gravewright rules. Identifiers and formulas are data, never executable code.
 export const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 export const SKILLS = {acrobatics:'dex',animal_handling:'wis',arcana:'int',athletics:'str',deception:'cha',history:'int',insight:'wis',intimidation:'cha',investigation:'int',medicine:'wis',nature:'int',perception:'wis',performance:'cha',persuasion:'cha',religion:'int',sleight_of_hand:'dex',stealth:'dex',survival:'wis'};
@@ -40,10 +41,10 @@ export function activeTraitItems(d,includeOrigins=false){
   const originTypes=new Set(['race','background','class']);
   const items=[...(Array.isArray(d.effects)?d.effects:[]),...(Array.isArray(d.features)?d.features:[]).filter(item=>includeOrigins||!originTypes.has(item?.type))];
   for(const key of ['weapons','inventory','equipment'])for(const item of Array.isArray(d[key])?d[key]:[])if(item?.equipped===true)items.push(item);
-  return items.filter(item=>item&&item.enabled!==false&&item.data?.enabled!==false&&itemAttunementActive(item));
+  return items.filter(item=>matchesEdition(item?.data,d.rulesEdition||'2014')&&item&&item.enabled!==false&&item.data?.enabled!==false&&itemAttunementActive(item));
 }
 function templateChanges(d){
-  const armor=[...(d.inventory||[]),...(d.equipment||[])].filter(item=>item?.equipped===true&&item.type==='armor');
+  const armor=[...(d.inventory||[]),...(d.equipment||[])].filter(item=>matchesEdition(item?.data,d.rulesEdition||'2014')&&item?.equipped===true&&item.type==='armor');
   return activeTraitItems(d,true).flatMap(item=>(Array.isArray(item.data?.effectTemplates)?item.data.effectTemplates:[]).filter(template=>{
     if(!template||template.enabled===false)return false;
     const requirements=template.requirements||{},keys=Object.keys(requirements);
@@ -101,7 +102,7 @@ export function damageTraits(d){
 function effects(d) {
   const result=[...(Array.isArray(d.effects)?d.effects:[])];
   for(const key of ['inventory','weapons','equipment','features'])for(const item of Array.isArray(d[key])?d[key]:[])if((key==='features'?item?.enabled!==false:item?.equipped===true)&&Array.isArray(item?.data?.modifiers))result.push(item);
-  return result.filter(effect=>effect&&effect.enabled!==false&&effect.data?.enabled!==false&&itemAttunementActive(effect));
+  return result.filter(effect=>matchesEdition(effect?.data,d.rulesEdition||'2014')&&effect&&effect.enabled!==false&&effect.data?.enabled!==false&&itemAttunementActive(effect));
 }
 export function modifiers(d, target) {
   const targets=new Set(Array.isArray(target)?target:[target]);
@@ -153,7 +154,7 @@ function flatBonus(d,targets){return flatModifiers(modifiers(d,targets).filter(c
 const AC_TARGETS=['ac','stat.ac','stat.armor_class'];
 export function armorState(d,edition=d.rulesEdition||'2014') {
   const dex=mod(effectiveAbilityScore(d,'dex')),traits=mechanicalTraits(d);
-  const items=[...(d.inventory||[]),...(d.equipment||[])].filter(item=>item?.equipped&&item.type==='armor');
+  const items=[...(d.inventory||[]),...(d.equipment||[])].filter(item=>matchesEdition(item?.data,edition)&&item?.equipped&&item.type==='armor');
   const suits=items.filter(item=>item.data?.armor_type!=='shield'),shields=items.filter(item=>item.data?.armor_type==='shield'),armor=suits[0],shield=shields[0],data=armor?.data||{};
   const trained=item=>typeof item?.data?.trained==='boolean'?item.data.trained:d.armorTraining?.[item?.data?.armor_type]!==false;
   const armorAC=item=>numeric(item?.data?.base_ac,item?.data?.armor_type==='shield'?2:10)-(itemAttunementActive(item)?0:numeric(item?.data?.magicBonus));
@@ -223,12 +224,12 @@ export function concentrationDC(amount,edition='2014') {
 }
 export function endConcentration(d) {
   const source=d.concentration?.sourceId;
-  for(const effect of d.effects||[])if(effect.data?.concentration&&(!source||effect.id===source))effect.enabled=false;
+  for(const effect of d.effects||[])if(matchesEdition(effect.data,d.rulesEdition||'2014')&&effect.data?.concentration&&(!source||effect.id===source))effect.enabled=false;
   d.concentration={active:false,sourceId:'',pendingDC:0,pendingChecks:[]};return d;
 }
 export function startConcentration(d,sourceId) {
   if(typeof sourceId!=='string'||!sourceId)throw new RuleError('invalid_source');if(incapacitated(d))throw new RuleError('incapacitated');
-  endConcentration(d);for(const effect of d.effects||[])if(effect.data?.concentration)effect.enabled=effect.id===sourceId;
+  endConcentration(d);for(const effect of d.effects||[])if(matchesEdition(effect.data,d.rulesEdition||'2014')&&effect.data?.concentration)effect.enabled=effect.id===sourceId;
   d.concentration={active:true,sourceId,pendingDC:0,pendingChecks:[]};return d;
 }
 export function concentrationSave(d,{total}) {
@@ -271,7 +272,7 @@ function recoverUses(d,rest) {
     else return false;
     return true;
   };
-  for(const list of ['features','inventory','weapons','equipment','spells'])for(const item of Array.isArray(d[list])?d[list]:[])if(recover(item?.data?.uses,item?.data||{}))item.data.usesSpent=Math.max(0,positive(item.data.uses.max)-positive(item.data.uses.value));
+  for(const list of ['features','inventory','weapons','equipment','spells'])for(const item of Array.isArray(d[list])?d[list]:[])if(matchesEdition(item?.data,d.rulesEdition||'2014')&&recover(item?.data?.uses,item?.data||{}))item.data.usesSpent=Math.max(0,positive(item.data.uses.max)-positive(item.data.uses.value));
   for(const resource of Object.values(d.resources||{}))if(resource&&typeof resource==='object')recover(resource,resource);
 }
 /** Evaluate only the bounded declarative resource AST; unsupported context stays manual. */
@@ -305,7 +306,7 @@ export function evaluateNumericProfile(profile,d,{baseAbilities=false}={}){
 export function evaluateUsesProfile(profile,d){const value=evaluateNumericProfile(profile,d);return value===null?null:Math.max(0,Math.floor(value));}
 function refreshUses(d){
   for(const key of ['features','spells','weapons','inventory','equipment'])for(const item of Array.isArray(d[key])?d[key]:[]){
-    const data=item?.data;if(!data?.usesProfile)continue;
+    const data=item?.data;if(!matchesEdition(data,d.rulesEdition||'2014')||!data?.usesProfile)continue;
     const maximum=evaluateUsesProfile(data.usesProfile,d);if(maximum===null)continue;
     const uses=data.uses&&typeof data.uses==='object'?data.uses:{};
     const spent=positive(uses.max)>0?Math.max(0,positive(uses.max)-positive(uses.value)):positive(data.usesSpent);
@@ -351,7 +352,7 @@ export function derive(raw, type, schema, edition) {
   // choice. Equipped armor, or the untouched default AC of 10, opts those
   // character drafts into the corrected default so Dexterity applies; a
   // recorded manual choice and a typed manual AC remain intact.
-  if(type==='character'&&d.acMode==='manual'&&raw.acModeExplicit!==true&&(numeric(raw.ac,10)===10||[...(d.inventory||[]),...(d.equipment||[])].some(item=>item?.equipped===true&&item.type==='armor')))d.acMode='equipment';
+  if(type==='character'&&d.acMode==='manual'&&raw.acModeExplicit!==true&&(numeric(raw.ac,10)===10||[...(d.inventory||[]),...(d.equipment||[])].some(item=>matchesEdition(item?.data,edition)&&item?.equipped===true&&item.type==='armor')))d.acMode='equipment';
   d.armorTraining={light:true,medium:true,heavy:true,shield:true,...structuredClone(raw.armorTraining||{})};
   d.mechanicalTraits=structuredClone(raw.mechanicalTraits||{});
   d.abilityScoreBases=structuredClone(raw.abilityScoreBases||{});
@@ -563,6 +564,7 @@ export function spellFormula(d,item,{slotLevel,critical=false}={}) {
   let formula=terms.join(' + ')||'0';if(critical&&profile.kind==='damage'&&profile.critical!==false)formula=criticalFormula(formula);return safeFormula(formula);
 }
 export function spellCast(d,item,{slotLevel,ritual=false,free=false,pool='slots',turnKey,actionType,castMode='normal',commit=true,edition=d.rulesEdition||'2014'}={}) {
+  requireEdition(item?.data,edition);
   ensureBars(d);const data=item?.data||{},level=integer(data.level,-1);
   actionType??=data.actionType||'action';
   if(!['action','bonus','reaction','long'].includes(actionType))throw new RuleError('spell_cast_restricted');
@@ -586,6 +588,7 @@ export function spellCast(d,item,{slotLevel,ritual=false,free=false,pool='slots'
   if(data.concentration)startConcentration(d,item.id);return d;
 }
 export function rollFormula(action,d,options={}) {
+  requireEdition(options.item?.data,options.edition||d.rulesEdition||'2014');
   const {item,mode='normal',extraModifier=0,extraDice='',edition=d.rulesEdition||'2014',critical=false,slotLevel,twoHanded=false}=options;
   let formula = action.formula;
   if(action.id?.startsWith('roll.skill.')&&Object.hasOwn(SKILLS,action.id.slice(11)))formula=`1d20 + ${skillModifier(d,action.id.slice(11),options.skillAbility)}`;

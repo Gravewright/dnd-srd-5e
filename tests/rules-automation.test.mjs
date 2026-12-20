@@ -168,7 +168,7 @@ test('spell healing is distinct from damage, manual applications stay manual, an
 });
 
 test('spell cast preflight is pure, consumes one chosen slot, and rolling damage does not consume again',()=>{
-  const d=make({slots:{l2:{value:2,max:2}},spell:{ability:'wis'}}),item=fromBook('2024','Cure Wounds'),before=structuredClone(d);
+  const d=make({rulesEdition:'2024',slots:{l2:{value:2,max:2}},spell:{ability:'wis'}},'2024'),item=fromBook('2024','Cure Wounds'),before=structuredClone(d);
   spellCast(d,item,{slotLevel:2,commit:false});assert.deepEqual(d,before);
   spellCast(d,item,{slotLevel:2});assert.equal(d.slots.l2.value,1);spellFormula(d,item,{slotLevel:2});assert.equal(d.slots.l2.value,1);
   fails('spell_slot_unavailable',()=>spellCast(d,item,{slotLevel:3}));

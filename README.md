@@ -1,45 +1,46 @@
 # DnD 5e SRD
 
-A fifth-edition game system for Gravewright VTT, with selectable **2014 / SRD 5.1** and **2024 / SRD 5.2.1** rules. **0.2.2 Alpha**.
+A fifth-edition game system for Gravewright VTT, with selectable **2014 / SRD 5.1** and **2024 / SRD 5.2.1** rules. **0.2.3 Alpha**.
 
-[Português brasileiro](README.pt-BR.md) · [Marketplace 0.2.2](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.2.2) · [Download ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.2.2) · [Release notes](docs/releases/0.2.2.md) · [Report an issue](https://github.com/Gravewright/dnd-srd-5e/issues)
+[Português brasileiro](README.pt-BR.md) · [Marketplace 0.2.3](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.2.3) · [Download ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.2.3) · [Release notes](docs/releases/0.2.3.md) · [Report an issue](https://github.com/Gravewright/dnd-srd-5e/issues)
 
 The Noturno sheet brings a dark background, ivory typography, gold frames and an illustrated character header. Character, monster and item sheets use native Gravewright windows, automatic saving and chat rolls. The system includes licensed, edition-separated SRD compendiums and declarative automation for supported rules.
 
 This is an independent project, not affiliated with or endorsed by Wizards of the Coast. It does not include official artwork, rulebooks or premium content. The software adapts the user-supplied Gravewright 5e SRD legacy framework; its current public name is **DnD 5e SRD**.
 
-Version 0.2.2 groups the twenty-two compendium packs into one **DnD 5e SRD** folder on VTT 0.3.8, with one subfolder per edition; older hosts keep the flat list. It also corrects automations checked against the official SRD, including AC from Dexterity, HP from Constitution, protection items and the Defense fighting style. Initiative uses native batches on VTT 0.3.8 and reduces repeated tracker and sheet work on older hosts. The package retains 317 SRD 5.1 and 330 SRD 5.2.1 monsters and lets players copy readable compendium items into editable sheets. Server read permissions still apply; library imports and Effects remain GM-only.
+Version 0.2.3 adds guided character creation and level up, item activities with per-target application, condition and effect presets in the token Conditions window, and one rules edition for the whole table. The twenty-two compendium packs stay in one **DnD 5e SRD** folder with one subfolder per edition. The package retains 317 SRD 5.1 and 330 SRD 5.2.1 monsters and lets players copy readable compendium items into editable sheets. Server read permissions still apply; library imports and Effects remain GM-only.
 
 ## Requirements
 
 | Component | Required version | Purpose |
 | --- | --- | --- |
-| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases/tag/v0.2.3) | **Released 0.2.3**, SDK 1.x | Native documents, compendiums, dice, combat and modals |
-| **DnD 5e SRD** | **0.2.2 Alpha** | One browser system with sheets, licensed content and automation |
-| Gravewright VTT | **0.3.8** for native initiative batches and compendium folders | Optional; used when the host supports it and ignored by older hosts |
+| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases/tag/v0.4.5) | **0.4.5 or newer**, SDK 1.x | Native documents, compendiums, dice, combat and modals |
+| **DnD 5e SRD** | **0.2.3 Alpha** | One browser system with sheets, licensed content and automation |
 | [Official Translator](https://github.com/Gravewright/translator) | **0.1.2 or newer** for localized use | English, Brazilian Portuguese and Spanish through the official API |
 
 English is the default without an active language package. The system runs on
-the published VTT 0.2.3 without a core patch or a separately installed rules module.
+the published VTT 0.4.5 without a core patch or a separately installed rules module.
+Earlier VTT versions reject this package because they do not support table-wide
+rules editions; they can keep using DnD 5e SRD 0.2.2.
 
 ## Install and choose an edition
 
 1. As host owner, open **Systems → Install system** and install **DnD 5e SRD
-   0.2.2** from the official Marketplace catalog. If the system is already
+   0.2.3** from the official Marketplace catalog. If the system is already
    installed, choose **Update** on its entry. The catalog verifies the signed
    package and its download checksum.
 2. Create a table using **DnD 5e SRD**. Existing tables can select the new exact
    package version in **Settings → Extensions**.
-3. The GM chooses the default edition for new sheets in **Settings → Extensions
-   → Customize**. Each sheet retains **2014 / SRD 5.1** or **2024 / SRD 5.2.1**.
+3. The GM chooses the table's edition in **Settings → System → Customize →
+   Rules edition**: **2014 / SRD 5.1** (the default) or **2024 / SRD 5.2.1**.
+   Documents of the other edition stay stored and hidden until it is selected.
 4. For Portuguese or Spanish, install and activate the official Translator and
    choose your account language. Grant native compendium read access for actors, journals, scenes and cards
-   when players need it. In Gravewright 0.3.5, item
-   and spell packs are already visible to players. On unmodified Gravewright
-   0.3.4, the GM must grant read access through **⋯ Permissions**.
+   when players need it. Item and spell packs are
+   visible to players by default.
 
 For a local installation, download
-[`gravewright-5e-srd-0.2.2.zip`](https://github.com/Gravewright/dnd-srd-5e/releases/download/v0.2.2/gravewright-5e-srd-0.2.2.zip)
+[`gravewright-5e-srd-0.2.3.zip`](https://github.com/Gravewright/dnd-srd-5e/releases/download/v0.2.3/gravewright-5e-srd-0.2.3.zip)
 from the source release, verify its SHA-256 sidecar, and choose **Systems →
 Install system → Install from ZIP** in the running VTT.
 
@@ -49,8 +50,7 @@ sidecar accompanies the download. Install through the VTT; do not extract the ZI
 into the VTT source tree. The stable system ID `gravewright.5e-srd` preserves
 existing character data, table settings and embedded copies.
 
-Version 0.2.2 installs alongside earlier releases, including local builds
-0.1.3–0.1.5. Select 0.2.2 in the table's extensions and reload open table pages
+Version 0.2.3 installs alongside earlier releases. Select 0.2.3 in the table's extensions and reload open table pages
 to load the correction; restarting the host alone does not change that
 selection. Keep the previous version installed for rollback by selecting it
 again. Installed ID/version pairs are immutable and cannot be overwritten with
@@ -74,10 +74,10 @@ and life controls arranged beside their related values. Visible text stays at
 least 12px; long content remains scrollable.
 
 Skills appear alphabetically by their translated name in character and monster
-sheets. The attribute selector in each row saves that skill's default ability.
-The skill roll window can choose another ability for that roll alone, retaining
+sheets. Character defaults are controlled by compendium choices; monster sheets
+retain the editable attribute selector. The skill roll window can choose another ability for that roll alone, retaining
 proficiency, expertise and applicable effects. Existing sheets keep the standard
-ability until a selection is saved. Roll windows open at the height their
+ability stored on the document. Roll windows open at the height their
 controls require, with compact field groups and scrolling on smaller screens.
 
 Item editors use a smaller header, unframed detail groups and compact text fields
@@ -101,7 +101,7 @@ installation has no server-code activation step.
 - **Ability and skill rolls:** derived modifiers, saving-throw proficiency in ability cards, expertise, passive values, advantage/disadvantage, extra modifiers and public or GM visibility. Results go directly to native chat.
 - **Combat and resources:** armor and shield calculations, declared unarmored defense, HP and temporary HP, death and concentration handling, initiative and supported turn effects. Equipped/attuned requirements gate recognized item passives.
 - **Short and long rests:** edition-specific recovery of HP, Hit Dice, spell slots, Pact Magic and explicitly configured resources. Short-rest healing remains a preview until confirmed; canceling discards it.
-- **Drag and drop:** drag compendium entries or library items into the sheet. Supported types go to their corresponding collection, with source edition and provenance preserved. Origins and classes request required advancement choices before applying a plan.
+- **Drag and drop:** character sheets accept entries from approved compendiums matching their edition (or without an explicit edition). Monster sheets also accept library items. Supported types go to their corresponding collection, with source edition and provenance preserved. Monster sheets route weapons to attacks and armor, equipment, consumables, spells, feats and features to their generic item list. Origins and classes request required advancement choices before applying a plan on character sheets.
 - **Origins and advancement:** declared ability increases, skills, languages, size, movement, senses, traits, feature/spell grants, starting equipment, class/subclass progression, level HP and multiclass/Pact spell slots. A contribution ledger avoids duplicate grants and preserves supported manual changes.
 - **Items and spells:** native item editor; all eleven item types; inventory, quantities, weight, coins, uses, spell preparation and spell slots. Typed formulas preserve supported spellcasting modifiers and explicit character/slot scaling.
 - **Automatic saving:** revision-controlled writes, visible errors and retry, with pending changes flushed before closing. Independent tokens retain independent sheet data.
@@ -119,7 +119,7 @@ Entries derive from licensed public structured data, checked against the officia
 
 Importing a description does not automate every rule in it. The system applies recognized declarative data. Weapon Mastery, map targeting and areas, spell targets' saving throws, ammunition, occupied hands, material costs, contextual triggers, unsupported prerequisites and unrepresented exceptions still require table decisions. Informational durations do not expire automatically without explicit clocks. The Portuguese [automation reference](AUTOMATION.md) details implemented behavior, edition differences and manual boundaries.
 
-Changing a sheet's edition does not convert imported classes, items, spell text or formulas. Items from either edition may coexist while preserving their source edition. There is no automatic campaign migration from the legacy framework.
+Changing the table's edition does not convert or delete existing documents. Characters, monsters, items, journals and tokens of the other edition are hidden until it is selected again; incompatible items embedded in a sheet stay stored without contributing modifiers or actions. New character choices and drops require the selected edition or an item without an explicit edition. There is no automatic campaign migration from the legacy framework.
 
 ## Update and troubleshoot
 
@@ -146,18 +146,17 @@ Different sheets are recoverable writes, not one shared database transaction.
 Moving backward does not undo resolved outcomes.
 Automation does not run in the background after all table clients close.
 
-On VTT 0.3.8, new initiative operations use `combat.rollInitiativeBatch` when
-available. The package freezes DnD formulas and source revisions in one durable
+New initiative operations use the host's `combat.rollInitiativeBatch`. The package freezes DnD formulas and source revisions in one durable
 batch checkpoint. The host commits rolls, initiative order and grouped chat
 results together, preserving public/GM visibility. Retrying a lost response
-reuses the same UUID and prepared payload. Hosts 0.2.3 and 0.3.7, and operations
+reuses the same UUID and prepared payload. Operations
 already started with the older journal, retain sequential recovery. A pending
 native batch requires a host with that capability to resume; downgrading does
 not turn it into fresh rolls. See [measurements and limits](docs/performance.md).
 
 | Symptom | Check |
 | --- | --- |
-| Compendiums are missing | The table uses an installed active system version and the host grants read access (on unmodified 0.3.4, the GM grants it) |
+| Compendiums are missing | The table uses an installed active system version and the host grants read access |
 | Previous server module detected | The host owner can open Previous installation in Customize and review migration |
 | Interface stays English | Activate Translator, choose your account language and reload; SRD content stays English |
 | Interrupted combat operation | Restore connectivity and use the tracker's retry action before issuing another advance |
@@ -170,11 +169,11 @@ secrets and personal information from logs.
 ## Develop and package
 
 Use **Node.js 22+** and **Python 3.12+** for build tools. Native host integration
-requires the **Python 3.14+** environment of a separate unchanged VTT **0.2.3**
+requires the **Python 3.14+** environment of a separate unchanged VTT **0.4.5**
 checkout. There are no npm dependencies.
 
 ```powershell
-git clone --branch v0.2.3 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
+git clone --branch v0.4.5 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
 $env:GRAVEWRIGHT_TEST_HOST_ROOT = (Resolve-Path ../gravewright).Path
 uv sync --project "$env:GRAVEWRIGHT_TEST_HOST_ROOT" --locked
 python scripts/validate_locales.py
@@ -206,6 +205,44 @@ documented review seed and local URL; never point them at a production table.
 [Combat performance](docs/performance.md) documents the initiative, tracker and
 sheet optimizations, staged measurements, and reproducible browser benchmark.
 
+## Character creation and advancement
+
+The character header provides **New Character** for an empty sheet and **Level
+Up** for characters with recorded compendium advancement. New Character selects
+a species/race, background and class from the table's approved compendiums,
+generates ability scores, resolves available advancement choices and shows a
+final review. Ability generation offers the standard array (15, 14, 13, 12, 10,
+8), native dice rolls (six rolls of 4d6, keeping the highest three dice each),
+manual values agreed with the GM (whole numbers from 1 to 30), or 27-point buy
+with scores from 8 to 15. Point buy shows remaining points and only permits
+continuing when exactly zero remain. Assign standard-array or rolled values once
+each; origin bonuses apply afterward. Manual ability entry is available only
+during creation, not on the completed sheet. Rolls are published through the
+native dice flow, like advancement HP rolls. Canceling creation preserves the
+sheet but does not undo rolls already published. Nothing is saved to the sheet
+until confirmation.
+
+Level Up adds exactly one class level, including a new multiclass, up to
+character level 20. Existing manual characters are preserved; an ambiguous class without an advancement
+record is not reconstructed automatically.
+
+In **Settings → System → Customize**, the GM selects the item
+compendiums available to character creation, advancement and native compendium
+drops. Defaults use this system's SRD packs. Installed compatible module packs
+and table compendiums can be selected individually. An empty selection allows
+no sources; missing or revoked sources do not silently fall back to other packs.
+Source changes and concurrent sheet updates require a fresh review.
+
+Character construction fields (abilities, proficiencies, class, origins, level,
+maximum resources and embedded item mechanics) are read-only in this sheet.
+Current HP, temporary HP, available resources, prepared spells, equipment,
+quantities, currency, XP, conditions and personal notes remain usable during
+play. Creation grants cannot be removed independently. Item-library and monster
+editors remain editable; authored mechanics must be added to an approved
+compendium before being dropped onto a character. This is a sheet workflow
+policy, not a new server authorization boundary against custom clients. The
+host still enforces ownership, effect permissions and optimistic revisions.
+
 ## Licenses
 
 Original software is [MIT-licensed](LICENSE.md). SRD-derived content is **CC BY 4.0**, with required attribution and modification notices in [NOTICE.md](NOTICE.md). These software licenses do not grant rights to third-party brands or artwork. The decorative banner was created originally for Gravewright with AI assistance; no Wizards or other third-party artwork is included.
@@ -215,5 +252,4 @@ Adapted structured data is copyright 2021 Andrew Clayton and retains its
 
 The compendium content remains English in this local monster update. Full content localization is pending native-host support and reviewed translations; changing the interface language does not yet translate these entries.
 
-Native batch behavior is validated with VTT 0.3.8; compatibility checks also cover
-the unchanged released VTT 0.2.3 and 0.3.7 hosts.
+Compatibility checks run against the unchanged released VTT 0.4.5.

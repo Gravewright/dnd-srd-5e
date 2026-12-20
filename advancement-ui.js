@@ -1,4 +1,5 @@
 import {planAdvancement} from './advancement.js';
+import {createHitPointRoll} from './hp-choice.js';
 
 const ABILITY_LABELS={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
 const SKILL_IDS=['acrobatics','animal_handling','arcana','athletics','deception','history','insight','intimidation','investigation','medicine','nature','perception','performance','persuasion','religion','sleight_of_hand','stealth','survival'];
@@ -52,8 +53,21 @@ function warningLabels(warnings,catalog,item,t){
 }
 const el=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
 
+function reviewChanges(draft,plan,t){
+  const rows=[],data=plan.data||{},add=(name,before,after)=>{
+    if(Number.isFinite(before)&&Number.isFinite(after)&&before!==after)rows.push(t('advancementReviewChange',{name,before,after}));
+  };
+  add(t('level'),draft.level??0,data.level);
+  add(t('advancement.hitPoints'),draft.hpBaseMax??draft.bars?.bar_1?.max??0,data.hpBaseMax);
+  for(const ability of Object.keys(ABILITY_LABELS))add(t('advancement.ability.'+ability),draft.abilities?.[ability]?.score,data.abilities?.[ability]?.score);
+  for(let level=1;level<=9;level++)add(t('advancementReviewSlots',{level}),draft.slots?.['l'+level]?.max??0,data.slots?.['l'+level]?.max??0);
+  const known=new Set();
+  for(const benefit of plan.summary||[])if(benefit.kind==='grant'&&benefit.name&&!known.has(benefit.id||benefit.name)){known.add(benefit.id||benefit.name);rows.push(benefit.name);}
+  return rows;
+}
+
 // Choices are a private draft. Cancel never writes part of an origin to the actor.
-export async function chooseAdvancement({doc,t,modal,draft,item,catalog,options={},planner=planAdvancement,signal}){
+export async function chooseAdvancement({doc,t,modal,draft,item,catalog,options={},planner=planAdvancement,signal,rollHitPoints}){
   let answers={},level=Number(options.classLevel||1),plan=planner(draft,item,catalog,answers,{...options,classLevel:level});
   const classLevels=item.type==='class'&&options.promptLevel!==false;
   if(!classLevels&&!plan.choices.length)return plan;
@@ -61,14 +75,18 @@ export async function chooseAdvancement({doc,t,modal,draft,item,catalog,options=
   const window=modal(t(options.update?'advancementUpdateTitle':'advancementTitle',{name:item.name}));window.classList.add('gw5-advancement-modal');options.onOpen?.(window);
   const form=el(doc,'form','gw5-modal-body gw5-advancement-form');window.append(form);
   return new Promise(resolve=>{
-    let resolved=false;
-    const finish=value=>{if(resolved)return;resolved=true;resolve(value);};
+    let resolved=false,busy=false,reviewChoices=[];
+    const lifetime=new AbortController(),rolls=new Map();
+    const abort=()=>{finish(null);window.close();};
+    const finish=value=>{if(resolved)return;resolved=true;signal?.removeEventListener('abort',abort);lifetime.abort();resolve(value);};
+    signal?.addEventListener('abort',abort,{once:true});
     window.addEventListener('close',()=>finish(null),{once:true});
+    if(signal?.aborted){abort();return;}
     function draw(){
-      form.replaceChildren(el(doc,'p','gw5-advancement-intro',t('advancementIntro')));
+      form.replaceChildren();
       if(classLevels){
         const label=el(doc,'label','gw5-field',t('classLevel')),input=el(doc,'input');input.type='number';input.min='1';input.max='20';input.step='1';input.value=String(level);input.name='classLevel';label.append(input);form.append(label);
-        input.onchange=()=>{if(!input.validity.valid)return;try{const next=Number(input.value),updated=planner(draft,item,catalog,{}, {...options,classLevel:next});level=next;answers={};plan=updated;draw();}catch(error){input.value=String(level);notice.textContent=t('advancementError');}};
+        input.onchange=()=>{if(busy||resolved||!input.validity.valid)return;try{const next=Number(input.value),updated=planner(draft,item,catalog,{}, {...options,classLevel:next});level=next;answers={};reviewChoices=[];rolls.clear();plan=updated;draw();}catch(error){input.value=String(level);notice.textContent=t('advancementError');}};
       }
       const collect=[];
       for(const choice of plan.choices){
@@ -84,7 +102,25 @@ export async function chooseAdvancement({doc,t,modal,draft,item,catalog,options=
           fieldset.append(grid);collect.push(()=>[choice.id,Object.fromEntries(inputs.map(input=>[input.dataset.ability,Number(input.value)]))]);
         }else if(choice.type==='number'){
           const label=el(doc,'label','gw5-field',t('advancementValue')),input=el(doc,'input');input.type='number';input.step='1';input.min=String(choice.min??0);input.max=String(choice.max??1000000);input.value=current==null?'':String(current);input.required=true;input.setAttribute('aria-label',title||t('advancementValue'));label.append(input);fieldset.append(label);
-          if(choice.kind==='HitPoints'&&choice.max){const average=el(doc,'button','gw5-button',t('takeAverage'));average.type='button';average.onclick=()=>input.value=String(Math.floor(Number(choice.max)/2)+1);fieldset.append(average);}
+          if(choice.kind==='HitPoints'&&choice.max){
+            const actions=el(doc,'div','gw5-row gw5-hp-actions');
+            for(const [key,value] of [['takeMaximum',choice.max],['takeAverage',choice.average??Math.floor(Number(choice.max)/2)+1]]){
+              const button=el(doc,'button','gw5-button',t(key));button.type='button';button.onclick=()=>{if(!busy&&!resolved){input.value=String(value);input.focus();}};actions.append(button);
+            }
+            const roll=el(doc,'button','gw5-button',t('rollHitPoints'));roll.type='button';roll.disabled=typeof rollHitPoints!=='function';
+            if(roll.disabled)roll.title=t('hitPointRollUnavailable');
+            if(!rolls.has(choice.id))rolls.set(choice.id,createHitPointRoll({sides:Number(choice.max),roll:rollHitPoints,signal:lifetime.signal}));
+            roll.onclick=async()=>{
+              if(busy||resolved||roll.disabled)return;
+              busy=true;notice.textContent='';form.setAttribute('aria-busy','true');roll.textContent=t('rollingHitPoints');
+              const controls=[...form.querySelectorAll('input, select, button')].filter(control=>control!==cancel),disabled=controls.map(control=>control.disabled);
+              controls.forEach(control=>control.disabled=true);
+              try{const value=await rolls.get(choice.id)();if(!resolved&&value!==null)input.value=String(value);}
+              catch(error){if(!resolved)notice.textContent=t('hitPointRollError');}
+              finally{busy=false;if(!resolved){controls.forEach((control,index)=>control.disabled=disabled[index]);form.setAttribute('aria-busy','false');roll.textContent=t('rollHitPoints');input.focus();}}
+            };
+            actions.append(roll);fieldset.append(actions);
+          }
           collect.push(()=>[choice.id,Number(input.value)]);
         }else if(choice.type==='select'){
           const label=el(doc,'label','gw5-field',t('advancementChoice')),select=el(doc,'select');select.required=true;select.setAttribute('aria-label',title||t('advancementChoice'));
@@ -99,6 +135,12 @@ export async function chooseAdvancement({doc,t,modal,draft,item,catalog,options=
         if(choice.error)fieldset.append(el(doc,'p','gw5-notice',t('advancementInvalidChoice')));
         form.append(fieldset);
       }
+      if(!plan.choices.length){
+        const review=el(doc,'section','gw5-advancement-review'),list=el(doc,'ul'),changes=reviewChanges(draft,plan,t);
+        review.append(el(doc,'h3','',t('advancementReview')));
+        for(const change of changes)list.append(el(doc,'li','',change));
+        review.append(changes.length?list:el(doc,'p','',t('advancementReviewNoChanges')));form.append(review);
+      }
       if(plan.warnings?.length){
         const warnings=el(doc,'div','gw5-advancement-warnings'),list=el(doc,'ul');warnings.append(el(doc,'strong','',t('advancementManual')));
         for(const warning of warningLabels(plan.warnings,catalog,item,t)){const row=el(doc,'li');row.append(el(doc,'strong','',warning.name),doc.createTextNode(' — '+warning.message));list.append(row);}
@@ -106,10 +148,11 @@ export async function chooseAdvancement({doc,t,modal,draft,item,catalog,options=
       }
       const notice=el(doc,'p','gw5-notice');notice.role='alert';form.append(notice);
       const footer=el(doc,'footer','gw5-row'),cancel=el(doc,'button','gw5-button',t('cancel')),apply=el(doc,'button','gw5-button',t('applyAdvancement'));cancel.type='button';cancel.onclick=()=>window.close();apply.type='submit';footer.append(cancel,apply);form.append(footer);
+      if(!plan.choices.length&&reviewChoices.length){const edit=el(doc,'button','gw5-button',t('editAdvancementChoices'));edit.type='button';edit.onclick=()=>{plan={...plan,choices:reviewChoices};draw();};footer.append(edit);}
       form.onsubmit=event=>{
-        event.preventDefault();if(!form.reportValidity())return;
+        event.preventDefault();if(busy||resolved||!form.reportValidity())return;
         Object.assign(answers,Object.fromEntries(collect.map(read=>read())));
-        try{plan=planner(draft,item,catalog,answers,{...options,classLevel:level});if(plan.choices.length){draw();form.querySelector('.gw5-advancement-choice')?.scrollIntoView({block:'nearest'});return;}finish(plan);window.close();}
+        try{const hadChoices=plan.choices.length;if(hadChoices)reviewChoices=plan.choices;plan=planner(draft,item,catalog,answers,{...options,classLevel:level});if(plan.choices.length||hadChoices){draw();form.querySelector('.gw5-advancement-choice, .gw5-advancement-review')?.scrollIntoView({block:'nearest'});return;}finish(plan);window.close();}
         catch(error){notice.textContent=t(error.code==='invalid_advancement_choice'?'advancementInvalidChoice':'advancementError');}
       };
     }

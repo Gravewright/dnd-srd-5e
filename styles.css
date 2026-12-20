@@ -93,6 +93,27 @@
 .gw5-sheet .gw5-identity-edit{position:absolute;right:13px;top:13px;z-index:2;width:27px;height:27px;min-height:27px;padding:var(--space-1);border-color:#ba9b5466;background:#07111380;}
 .gw5-sheet .gw5-identity-edit .gw5-icon{width:16px;height:16px;}
 .gw5-sheet .gw5-header-quote{max-width:95%;margin:var(--space-0);color:#c2b3a0;font:italic 13px/1.4 Georgia,serif;text-shadow:0 1px 4px #000;}
+.gw5-sheet .gw5-character-actions{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-1);}
+.gw5-sheet .gw5-character-actions .gw5-button{width:auto;min-height:30px;font-size:12px;}
+.gw5-sheet .gw5-field--compendium :is(input,select,textarea):disabled{opacity:1;cursor:default;}
+.gw5-character-sources-list{display:grid;gap:var(--space-2);max-height:300px;overflow:auto;padding:var(--space-1);}
+.gw5-character-sources-list .gw5-checkbox{display:flex;align-items:flex-start;gap:var(--space-2);font-size:13px;}
+.gw5-character-sources-list .gw5-checkbox input{flex:0 0 auto;width:auto;}
+.gw5-character-sources-list .gw5-checkbox span{overflow-wrap:anywhere;}
+.gw5-modal.gw5-character-builder{width:min(700px,calc(100vw - 32px));}
+.gw5-character-builder .gw5-builder-form{display:grid;gap:var(--space-3);min-width:0;}
+.gw5-character-builder .gw5-builder-abilities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);padding:var(--space-3);min-width:0;}
+.gw5-character-builder .gw5-builder-abilities :is(legend,p){grid-column:1/-1;}
+.gw5-character-builder :is(.gw5-builder-method,.gw5-builder-ability-actions,.gw5-ability-fields){grid-column:1/-1;min-width:0;}
+.gw5-character-builder .gw5-ability-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);}
+.gw5-character-builder .gw5-builder-ability-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);}
+.gw5-character-builder .gw5-builder-points{font-weight:600;font-variant-numeric:tabular-nums;}
+.gw5-character-builder .gw5-builder-point-cost{font-size:12px;}
+.gw5-character-builder .gw5-builder-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-2);margin:var(--space-0);}
+.gw5-character-builder .gw5-builder-summary :is(dt,dd){margin:var(--space-0);overflow-wrap:anywhere;}
+.gw5-character-builder .gw5-field{min-width:0;}
+.gw5-character-builder select{width:100%;min-width:0;max-width:100%;font-size:13px;}
+@media(max-width:500px){.gw5-character-builder :is(.gw5-builder-abilities,.gw5-ability-fields){grid-template-columns:repeat(2,minmax(0,1fr));}}
 
 /* Tabs and secondary settings share one compact navigation strip. */
 .gw5-sheet .gw5-navline{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);margin:var(--space-1) var(--space-0) var(--space-2);padding:var(--space-0) var(--space-1) var(--space-1);border-bottom:1px solid #b89b5a62;}
@@ -738,3 +759,27 @@
 .gw5-sheet .gw5-ability>.gw5-ability-base input{font-size:12px;color:#a8b7a5;min-height:21px;max-height:21px;}
 .gw5-effective-score{font-size:28px;line-height:1.1;color:#e1c58b;}
 @media(max-width:500px){.gw5-advancement-options{grid-template-columns:1fr;}.gw5-advancement-abilities{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Level advancement and actionable rolls share the existing sheet controls. */
+.gw5-hp-actions,.gw5-roll-modes,.gw5-activity-target,.gw5-activity-options{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);}
+.gw5-roll-modes .gw5-button{flex:1;}
+.gw5-roll-modes [aria-pressed=true]{border-color:var(--gw5-gold,#baac7c);background:#354b43;}
+.gw5-roll-formula{display:block;overflow-wrap:anywhere;padding:var(--space-3);border:1px solid #ad9a6c52;border-radius:var(--radius-sm);font:14px/1.5 monospace;}
+.gw5-roll-shortcuts{display:block;font-size:12px;line-height:1.5;}
+.gw5-advancement-review{display:grid;gap:var(--space-2);padding:var(--space-3);}
+.gw5-activity-target{padding:var(--space-3) var(--space-0);border-bottom:1px solid #ad9a6c30;}
+.gw5-activity-target>strong{flex:1;min-width:120px;}
+.gw5-activity-results{display:grid;grid-template-columns:auto 1fr;gap:var(--space-2);}
+.gw5-activity-results dd{margin:var(--space-0);overflow-wrap:anywhere;}
+.gw5-activity-options .gw5-field{flex:1;min-width:140px;}
+
+.gw5-activity-editor-list,.gw5-effect-preset-list{display:grid;gap:var(--space-3);}
+.gw5-activity-editor-card{min-width:0;margin:var(--space-0);padding:var(--space-3);border:1px solid #ad9a6c52;border-radius:var(--radius-sm);}
+.gw5-effect-preset{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3);border:1px solid #ad9a6c52;border-radius:var(--radius-sm);}
+.gw5-effect-preset>div{flex:1;min-width:0;}
+.gw5-effect-preset p{margin:var(--space-1) var(--space-0);font-size:12px;line-height:1.5;}
+.gw5-effect-preset-origin{display:block;font-size:12px;}
+.gw5-effect-presets-owner{font-size:16px;font-weight:700;}
+.gw5-effect-presets .gw5-condition-grid>.gw5-checkbox{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:start;gap:var(--space-1);}
+.gw5-effect-presets .gw5-checkbox input{width:16px;height:16px;margin:var(--space-0);}
+.gw5-effect-presets .gw5-effect-preset-origin{grid-column:2;}
