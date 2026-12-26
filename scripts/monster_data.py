@@ -25,6 +25,56 @@ LINE = {
 STOP = r'Senses|Skills|Languages|Saving Throws|Gear|CR|Challenge'
 
 
+# Text the PDF prints after a stat block. A heading or template belongs to
+# another entry and leaves the block; a paragraph about the creature stays in
+# the full description and leaves the last action.
+OTHER_ENTRY = {
+    'Aboleth': 'Angels', 'Black Dragon Wyrmling': 'Blue Dragon', 'Blue Dragon Wyrmling': 'Green Dragon',
+    'Brass Dragon Wyrmling': 'Bronze Dragon', 'Bronze Dragon Wyrmling': 'Copper Dragon',
+    'Copper Dragon Wyrmling': 'Gold Dragon', 'Darkmantle': 'Demons', 'Doppelganger': 'Dragons, Chromatic',
+    'Gargoyle': 'Genies', 'Ghost': 'Ghouls', 'Ghoul': 'Giants', 'Goblin': 'Golems',
+    'Gold Dragon Wyrmling': 'Silver Dragon', 'Green Dragon Wyrmling': 'Red Dragon', 'Lizardfolk': 'Lycanthropes',
+    'Medusa': 'Mephits', 'Minotaur': 'Mummies', 'Oni': 'Oozes', 'Pit Fiend': 'Dinosaurs',
+    'Red Dragon Wyrmling': 'White Dragon', 'Sea Hag': 'Half-Dragon Template', 'Shield Guardian': 'Skeletons',
+    'Solar': 'Animated Objects', 'Specter': 'Sphinxes', 'Swarm of Ravens': 'Variant: Insect Swarms',
+    'Vrock': 'Devils', 'White Dragon Wyrmling': 'Dragons, Metallic',
+}
+ABOUT_CREATURE = {
+    'Acolyte': 'Acolytes are', 'Archmage': 'Archmages are', 'Assassin': 'Trained in the use of poison,',
+    'Awakened Shrub': 'An awakened shrub is', 'Awakened Tree': 'An awakened tree is', 'Axe Beak': 'An axe beak is',
+    'Bandit': 'Bandits rove', 'Bandit Captain': 'It takes a strong personality,', 'Berserker': 'Hailing from',
+    'Blink Dog': 'A blink dog takes', 'Blood Hawk': 'Taking its name', 'Commoner': 'Commoners include',
+    'Cult Fanatic': 'Fanatics are', 'Cultist': 'Cultists swear', 'Death Dog': 'A death dog is',
+    'Druid': 'Druids dwell', 'Flying Snake': 'A flying snake is', 'Giant Eagle': 'A giant eagle is',
+    'Giant Elk': 'The majestic giant elk', 'Giant Fire Beetle': 'A giant fire beetle is',
+    'Giant Lizard': 'A giant lizard can', 'Giant Owl': 'Giant owls often', 'Giant Rat': 'Variant: Diseased Giant Rats',
+    'Giant Sea Horse': 'Like their smaller kin,', 'Giant Shark': 'A giant shark is',
+    'Giant Spider': 'To snare its prey,', 'Giant Vulture': 'A giant vulture has',
+    'Giant Wolf Spider': 'Smaller than a giant spider,', 'Gladiator': 'Gladiators battle', 'Guard': 'Guards include',
+    'Hunter Shark': 'Smaller than a giant shark', 'Knight': 'Knights are', 'Mage': 'Mages spend',
+    'Mammoth': 'A mammoth is', 'Mastiff': 'Mastiffs are', 'Noble': 'Nobles wield', 'Phase Spider': 'A phase spider possesses',
+    'Priest': 'Priests bring', 'Quipper': 'A quipper is', 'Reef Shark': 'Smaller than giant sharks',
+    'Scout': 'Scouts are', 'Spy': 'Rulers, nobles,', 'Thug': 'Thugs are', 'Tribal Warrior': 'Tribal warriors live',
+    'Veteran': 'Veterans are', 'Winter Wolf': 'The arctic-dwelling', 'Worg': 'A worg is',
+}
+BLOCK = ('description', 'traits', 'actions_text', 'legendary')
+
+
+def tidy(name, data):
+    """Remove what the 2014 PDF extraction left behind."""
+    for key in BLOCK:
+        data[key] = re.sub(r'-{2,}‑?|‑', '-', data[key])
+    for table, keys in ((OTHER_ENTRY, BLOCK), (ABOUT_CREATURE, BLOCK[1:])):
+        start = table.get(name)
+        if not start:
+            continue
+        for key in keys:
+            head, found, _ = data[key].rpartition('\n' + start)
+            if found:
+                data[key] = head
+        assert not data['actions_text'].count('\n' + start), name
+
+
 def flat(text):
     """Join PDF lines and undo the hyphen forms left by the extraction."""
     text = text.replace('‑', '-').replace('−', '-').replace('\u00ad', '')
@@ -154,6 +204,8 @@ def count(prefix, current, match):
 
 def convert(entry):
     data = entry['data']
+    if data['rulesEdition'] == '2014':
+        tidy(entry['name'], data)
     data.update(creature(data))
     data.update(defenses(data))
     data.update(legendary(data))

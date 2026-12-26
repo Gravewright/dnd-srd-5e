@@ -38,3 +38,15 @@ test('direct PDF conversions include Giant Centipede and Giant Wasp without unli
   assert.ok(d.actions_text);assert.equal(d.init_misc,0);
  }
 });
+test('2014 stat blocks end with their own text, without the heading or paragraph the PDF prints next',()=>{
+ const entries=new Map(read('compendiums/monsters-2014.json').packs[0].entries.map(entry=>[entry.name,entry.data]));
+ for(const [name,data] of entries){
+  assert.doesNotMatch(data.description,/--|\u2011|\u00ad/,name);
+  for(const key of ['actions_text','legendary'])if(data[key])assert.match(data[key],/(?:[.)]|\)|[a-z*])$/,name);
+ }
+ assert.ok(entries.get('Goblin').actions_text.endsWith('piercing damage.'));
+ assert.ok(entries.get('Aboleth').legendary.endsWith('the creature takes.'));
+ assert.doesNotMatch(entries.get('Sea Hag').description,/Half-Dragon/);
+ assert.doesNotMatch(entries.get('Swarm of Ravens').description,/Wasps/);
+ assert.doesNotMatch(entries.get('Mage').actions_text,/Mages spend/);assert.match(entries.get('Mage').description,/Mages spend/);
+});
