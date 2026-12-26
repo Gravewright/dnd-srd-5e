@@ -1,4 +1,4 @@
-import {get,numeric,DAMAGE_TYPES,CONDITIONS} from './rules.js';
+import {get,numeric,DAMAGE_TYPES,CONDITIONS,legendaryUses,setInLair} from './rules.js';
 import {icon} from './icons.js';
 
 const element=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
@@ -35,6 +35,14 @@ export function renderMonster(env){
     const wrap=element(doc,'label','gw5-field',label),input=element(doc,'select');input.setAttribute('aria-label',label);input.disabled=!env.view().canEdit;
     for(const [id,text]of options){const option=element(doc,'option','',text);option.value=id;input.append(option);}
     input.value=value;input.onchange=()=>onChange(input.value);wrap.append(input);return wrap;
+  }
+  function pips(label,value,max,onChange){
+    const row=element(doc,'div','gw5-slot-line gw5-monster-track'),marks=element(doc,'div','gw5-slot-pips');marks.setAttribute('role','group');marks.setAttribute('aria-label',label);
+    for(let index=0;index<max;index++){
+      const target=index<value?index:index+1,mark=button('',()=>onChange(target),!env.view().canEdit);
+      mark.setAttribute('aria-label',t('monsterSetUses',{name:label,count:target}));mark.setAttribute('aria-pressed',String(index<value));marks.append(mark);
+    }
+    row.append(element(doc,'span','',label),marks,element(doc,'span','gw5-slot-count',`${value} / ${max}`));return row;
   }
   // The numbers used when damage or a condition reaches this creature.
   function openDefenses(){
@@ -89,9 +97,15 @@ export function renderMonster(env){
 
   const resources=element(doc,'div','gw5-monster-resources'),health=section('dnd5e.ui.pontos.de.vida','gw5-health gw5-monster-health'),hp=find('sheet.hp.value');
   if(hp){used.add(hp);health.append(resource(hp));}resources.append(health);
+  function legendaryTrack(entry){
+    const kind=entry.path==='sheet.legendary_resistance'?'resistance':'actions',uses=legendaryUses(env.draft(),kind);used.add(entry);
+    // Sheets saved before the maximum existed keep their editable number.
+    if(!uses.max)return node(entry);
+    return pips(t(entry.labelKey),uses.value,uses.max,value=>{env.changed(entry.path,value);env.onUpdate?.();});
+  }
   const tracks=leaves.filter(entry=>entry.type==='checkboxTrack'),legendary=element(doc,'details','gw5-section gw5-monster-legendary-resources');
   legendary.open=tracks.some(entry=>numeric(get(env.draft(),entry.path,0))>0);legendary.append(element(doc,'summary','',t('monsterLegendaryResources')));
-  const counters=element(doc,'div','gw5-monster-legendary-counters');for(const entry of tracks)counters.append(render(entry));legendary.append(counters);resources.append(legendary);play.append(resources);
+  const counters=element(doc,'div','gw5-monster-legendary-counters');for(const entry of tracks)counters.append(legendaryTrack(entry));if(['actions','resistance'].some(kind=>legendaryUses(env.draft(),kind).lair)){const lair=element(doc,'label','gw5-checkbox',t('monsterInLair')),input=element(doc,'input');input.type='checkbox';input.checked=env.draft().in_lair===true;input.disabled=!env.view().canEdit;input.dataset.gw5InLair='';input.onchange=()=>{const next=setInLair(structuredClone(env.draft()),input.checked);for(const key of ['in_lair','legendary_actions_enabled','legendary_resistance'])env.changed('sheet.'+key,next[key]);env.onUpdate?.();};lair.append(input);counters.append(lair);}legendary.append(counters);resources.append(legendary);play.append(resources);
 
   const defenses=section('monsterDefenses','gw5-monster-defenses'),defenseValues=element(doc,'div','gw5-monster-defense-values');
   for(const path of ['sheet.senses','sheet.languages','sheet.resistances']){const entry=find(path);if(entry)defenseValues.append(readable(path,entry.labelKey,path==='sheet.resistances'?'gw5-monster-defense-wide':''));}const editDefenses=iconButton(t('monsterDefenseData'),'shield',openDefenses);editDefenses.dataset.gw5MonsterDefenses='';defenses.querySelector('h3').append(editDefenses);defenses.append(defenseValues);play.append(defenses);

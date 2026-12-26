@@ -1176,5 +1176,7 @@
   "defenseImmunity": "Imunidade",
   "defenseVulnerability": "Vulnerabilidade",
   "conditionExhaustion": "Exaustão",
-  "monsterDamageChoice": "Tipo de dano escolhido"
+  "monsterDamageChoice": "Tipo de dano escolhido",
+  "monsterInLair": "No covil",
+  "monsterSetUses": "{name}: {count}"
 }

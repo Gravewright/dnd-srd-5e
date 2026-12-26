@@ -1253,6 +1253,26 @@
     "chosenDamageType": {
       "type": "string",
       "default": ""
+    },
+    "legendary_actions_max": {
+      "type": "number",
+      "default": 0
+    },
+    "legendary_actions_lair": {
+      "type": "number",
+      "default": 0
+    },
+    "legendary_resistance_max": {
+      "type": "number",
+      "default": 0
+    },
+    "legendary_resistance_lair": {
+      "type": "number",
+      "default": 0
+    },
+    "in_lair": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

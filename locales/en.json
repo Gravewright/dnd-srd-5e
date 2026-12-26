@@ -1176,5 +1176,7 @@
   "defenseImmunity": "Immunity",
   "defenseVulnerability": "Vulnerability",
   "conditionExhaustion": "Exhaustion",
-  "monsterDamageChoice": "Chosen damage type"
+  "monsterDamageChoice": "Chosen damage type",
+  "monsterInLair": "In lair",
+  "monsterSetUses": "{name}: {count}"
 }

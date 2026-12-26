@@ -130,10 +130,33 @@ def creature(data):
     return {'type': kind, 'tags': [tag for tag in tags if tag != 'any race']}
 
 
+def legendary(data):
+    """Uses per turn and per day, with the higher number the block gives in its lair."""
+    result = {'legendary_actions_enabled': 0, 'legendary_resistance': 0}
+    text = flat(data['legendary'])
+    if text:
+        match = (re.search(r'can take (\d+) legendary actions', text)
+                 or re.match(r'Legendary Action Uses: (\d+)(?: \((\d+) in Lair\))?\.', text))
+        result.update(count('legendary_actions', 'legendary_actions_enabled', match))
+    match = re.search(r'Legendary Resistance \((\d+)/Day(?:, or (\d+)/Day in Lair)?\)', flat(data['traits']))
+    if match:
+        result.update(count('legendary_resistance', 'legendary_resistance', match))
+    return result
+
+
+def count(prefix, current, match):
+    values = [int(value) for value in match.groups() if value]
+    result = {current: values[0], f'{prefix}_max': values[0]}
+    if len(values) > 1:
+        result[f'{prefix}_lair'] = values[1]
+    return result
+
+
 def convert(entry):
     data = entry['data']
     data.update(creature(data))
     data.update(defenses(data))
+    data.update(legendary(data))
     if re.search(r'weapon attacks are magical', flat(data['description'])):
         for attack in data['attacks']:
             attack['data']['magical'] = True

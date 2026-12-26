@@ -362,6 +362,19 @@ export function finishShortRest(d,edition=d.rulesEdition||'2014',options={}) {
   restEligibility(d,edition,options,true);recoverUses(d,'short');if(d.pactSlots&&typeof d.pactSlots==='object')d.pactSlots.value=positive(d.pactSlots.max);return d;
 }
 export const shortRest=finishShortRest;
+const LEGENDARY={actions:['legendary_actions_enabled','legendary_actions'],resistance:['legendary_resistance','legendary_resistance']};
+/** Remaining and maximum legendary uses. A maximum of 0 means the sheet never recorded one. */
+export function legendaryUses(d,kind){
+  const [current,prefix]=LEGENDARY[kind],base=positive(d[prefix+'_max']),lair=positive(d[prefix+'_lair']);
+  return {current,value:positive(d[current]),max:d.in_lair===true&&lair?lair:base,lair};
+}
+export function refillLegendary(d,kind){const uses=legendaryUses(d,kind);if(!uses.max||uses.value>=uses.max)return false;d[uses.current]=uses.max;return true;}
+/** Entering the lair grants the additional uses; leaving it removes them. */
+export function setInLair(d,inLair){
+  const before=Object.keys(LEGENDARY).map(kind=>legendaryUses(d,kind));d.in_lair=inLair===true;
+  for(const [index,kind] of Object.keys(LEGENDARY).entries()){const next=legendaryUses(d,kind);if(next.max)d[next.current]=Math.max(0,Math.min(next.max,next.value+next.max-before[index].max));}
+  return d;
+}
 export function longRest(d,edition=d.rulesEdition||'2014',options={}) {
   restEligibility(d,edition,options);if(edition==='2024'||options.foodAndDrink!==false)d.exhaustion=Math.max(0,numeric(d.exhaustion)-1);
   if(edition==='2024'){
@@ -375,7 +388,7 @@ export function longRest(d,edition=d.rulesEdition||'2014',options={}) {
   const rank=id=>{const index=order.indexOf(id);return index<0?order.length:index;};
   for(const pool of [...pools].sort((a,b)=>rank(a.id)-rank(b.id))){const recovered=Math.min(recovery,Math.max(0,positive(pool.max)-positive(pool.value)));pool.value=positive(pool.value)+recovered;recovery-=recovered;}
   saveHitDice(d,pools);for(const slot of Object.values(d.slots||{}))if(slot&&typeof slot==='object')slot.value=positive(slot.max);
-  if(d.pactSlots&&typeof d.pactSlots==='object')d.pactSlots.value=positive(d.pactSlots.max);recoverUses(d,'long');d.casting={};if(Number.isFinite(options.now))d.lastLongRest=options.now;return syncHP(d);
+  if(d.pactSlots&&typeof d.pactSlots==='object')d.pactSlots.value=positive(d.pactSlots.max);recoverUses(d,'long');for(const kind of Object.keys(LEGENDARY))refillLegendary(d,kind);d.casting={};if(Number.isFinite(options.now))d.lastLongRest=options.now;return syncHP(d);
 }
 export function derive(raw, type, schema, edition) {
   raw??={};
