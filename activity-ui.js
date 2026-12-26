@@ -88,11 +88,13 @@ export function createActivityUI(host,system,openModal){
       const state=await api.tokens.state({mapId:action.source.sceneId}),seen=new Set();
       if(!window.isConnected||stopped())return;
       for(const token of state.tokens||[]){
-        if(!token.actorId||!token.canControl)continue;
+        if(!token.actorId)continue;
         const documentKey=token.linkMode==='linked'?`actor-${encodeURIComponent(token.actorId)}`:`token-${encodeURIComponent(token.id)}`;
         if(seen.has(documentKey))continue;seen.add(documentKey);
         const target={actorId:token.actorId,tokenId:token.id,sceneId:action.source.sceneId},row=el(doc,'div','gw5-activity-target');
-        row.append(el(doc,'strong','',token.name));
+        row.append(el(doc,'strong','',String(token.name||'').trim()||t('combat.unknownCombatant')));
+        // The server sent this token because the member sees it. Its sheet stays private.
+        if(!token.canControl){row.append(el(doc,'span','',t('activityGMApplies')));targets.append(row);continue;}
         const saved=results[`save.${documentKey}`],applied=results[`apply.${documentKey}`];
         if(action.activity.saveAbility){
           if(saved)row.append(el(doc,'span','',t(saved.success?'success':'failure')+(saved.total===null?'':` · ${saved.total} / ${saved.dc}`)));
