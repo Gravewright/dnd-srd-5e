@@ -10,7 +10,7 @@ const find=(edition,name,type)=>entries(edition).find(entry=>entry.name===name&&
 
 test('installed collections preserve edition, registered types and unique stable IDs',()=>{
  assert.deepEqual(manifest.content.compendiums,['compendiums/2014.json','compendiums/2024.json','compendiums/monsters-2014.json','compendiums/monsters-2024.json']);
- const types=new Set(manifest.system.itemTypes.map(type=>type.id)),ids=new Set();
+ const types=new Set(manifest.system.itemTypes.map(type=>type.id)),ids=new Set(),transcribed=[];
  for(const edition of ['2014','2024']){
   assert.equal(collections[edition].language,'en');assert.equal(collections[edition].license,'CC-BY-4.0');
   assert.equal(collections[edition].packs.length,10);
@@ -19,14 +19,15 @@ test('installed collections preserve edition, registered types and unique stable
    assert.ok(types.has(entry.type));assert.equal(entry.systemId,manifest.id);assert.equal(entry.data.rulesEdition,edition);
    assert.match(entry.id,/^[a-f0-9-]{36}$/);assert.ok(!ids.has(entry.id));ids.add(entry.id);
    assert.equal(entry.data.provenance.contentLicense,'CC-BY-4.0');
-   assert.match(entry.data.provenance.sourceGitBlob,/^[a-f0-9]{40}$/);
    assert.match(entry.data.provenance.sourceSha256,/^[a-f0-9]{64}$/);
-   assert.equal(entry.data.provenance.sourceCommit,report.upstream.commit);
+   if(entry.data.provenance.adaptation==='Direct official PDF transcription.')transcribed.push(entry.name);
+   else{assert.match(entry.data.provenance.sourceGitBlob,/^[a-f0-9]{40}$/);assert.equal(entry.data.provenance.sourceCommit,report.upstream.commit);}
    assert.equal(entry.data.provenance.officialSRD,report.official[edition].url);
    assert.equal(entry.data.provenance.officialPdfSha256,report.official[edition].sha256);
    counts[entry.type]=(counts[entry.type]||0)+1;
   }
   assert.deepEqual(counts,report.counts[edition]);
+  assert.deepEqual(transcribed,edition==='2024'?['Ice Knife']:[]);
  }
 });
 
@@ -42,8 +43,17 @@ test('spell text and base mechanics remain edition specific and free of PDF spil
  assert.match(find('2014','Cure Wounds').data.description,/1d8/);
  assert.match(find('2024','Cure Wounds').data.description,/2d8/);
  assert.equal(entries('2014').filter(entry=>entry.type==='spell').length,319);
- assert.equal(entries('2024').filter(entry=>entry.type==='spell').length,338);
- assert.ok(!find('2024','Arcane Vigor'));assert.ok(!find('2024','Ice Knife'));assert.ok(!find('2024','Book of Shadows'));
+ assert.equal(entries('2024').filter(entry=>entry.type==='spell').length,339);
+ assert.ok(!find('2024','Arcane Vigor'));assert.ok(!find('2024','Book of Shadows'));
+});
+
+test('Ice Knife of 2024 comes from the official PDF with its license and page',()=>{
+ const spell=find('2024','Ice Knife').data;
+ assert.equal(spell.level,1);assert.equal(spell.resolution,'attack_ranged');assert.equal(spell.components.v,false);
+ assert.deepEqual(spell.spellLists,['druid','sorcerer','wizard']);
+ assert.match(spell.description,/1d10 Piercing\ndamage\. Hit or miss/);assert.match(spell.description,/2d6\nCold damage/);
+ assert.equal(spell.provenance.contentLicense,'CC-BY-4.0');assert.equal(spell.provenance.officialPage,141);
+ assert.equal(spell.provenance.sourceCommit,undefined);
 });
 
 test('weapons, armor and resources match usable Gravewright fields',()=>{

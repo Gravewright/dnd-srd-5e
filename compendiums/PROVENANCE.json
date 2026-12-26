@@ -38,7 +38,7 @@
       "feat": 17,
       "background": 4,
       "race": 14,
-      "spell": 338
+      "spell": 339
     }
   },
   "excluded": [
@@ -1199,10 +1199,6 @@
       "reason": "no-explicit-content-license"
     },
     {
-      "name": "Ice Knife",
-      "reason": "no-explicit-content-license"
-    },
-    {
       "name": "Arcane Vigor",
       "reason": "name-not-confirmed-in-official-SRD"
     },
@@ -1218,6 +1214,7 @@
     "Descriptions remain English; interface localization does not translate game content.",
     "Versioned typed formula profiles preserve spellcasting modifiers, healing, temporary HP and explicit cantrip/slot increments; unsupported contextual expressions remain manual.",
     "Advancement references resolve only to licensed portable entries; unsupported references and contextual effects are explicitly audited. Original Dragonborn breath and Hill Dwarf toughness definitions derive solely from licensed parent SRD text.",
-    "Audited rule corrections against the official SRD PDFs: unarmed strike damage, armored-only Defense, missing Headband of Intellect and Draconic Resilience effects, 2024 versatile trident/war pick damage, Energy Bow attack type, variant shield AC, Helm of Brilliance as a Wondrous Item, Divine Smite base dice and the Sorcerous Burst formula."
+    "Audited rule corrections against the official SRD PDFs: unarmed strike damage, armored-only Defense, missing Headband of Intellect and Draconic Resilience effects, 2024 versatile trident/war pick damage, Energy Bow attack type, variant shield AC, Helm of Brilliance as a Wondrous Item, Divine Smite base dice and the Sorcerous Burst formula.",
+    "Ice Knife (2024) transcribed directly from SRD 5.2.1, p. 141, under CC BY 4.0; no structured third-party record is used."
   ]
 }

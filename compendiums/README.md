@@ -11,15 +11,15 @@ nomes repetidos; cada registro mantém identidade e procedência próprias.
 | Armaduras e escudos | 65 | 23 |
 | Equipamentos e ferramentas | 243 | 333 |
 | Consumíveis | 164 | 146 |
-| Magias | 319 | 338 |
+| Magias | 319 | 339 |
 | Talentos | 1 | 17 |
 | Características e subclasses | 272 | 303 |
 | Raças e espécies | 9 | 14 |
 | Antecedentes | 1 | 4 |
 | Classes | 12 | 12 |
-| **Total de entradas** | **1.259** | **1.276** |
+| **Total de entradas** | **1.259** | **1.277** |
 
-São **2.535 entradas**: 2.524 registros adaptados e 11 características originais
+São **2.536 entradas**: 2.524 registros adaptados, uma magia transcrita do PDF e 11 características originais
 derivadas do texto licenciado de seus pais no SRD 5.1 — dez ancestralidades de
 Sopro de Dragão e Robustez Anã. Essas definições têm IDs estáveis e registram o
 pai, a verificação textual e a transformação em sua procedência.
@@ -53,8 +53,9 @@ transformações e exclusões. Os IDs das entradas são estáveis.
 A seleção exige conteúdo explicitamente licenciado em CC BY 4.0 e compara o
 nome com o SRD da edição correspondente. Variantes só entram por regras restritas
 de nome; casos incertos ficam fora. A licença sozinha não basta:
-**Arcane Vigor** foi excluída por não constar no SRD 5.2.1. **Ice Knife** consta
-no SRD, mas foi omitida porque o registro estruturado não declara essa licença.
+**Arcane Vigor** foi excluída por não constar no SRD 5.2.1. **Ice Knife** de 2024
+foi transcrita diretamente do SRD 5.2.1 (p. 141), sob CC BY 4.0, porque o
+registro estruturado não declara essa licença.
 Os documentos auxiliares vazios **Book of Shadows** e **Unarmed Strike** também foram omitidos. O relatório
 lista as demais exclusões; a seleção não deve ser anunciada como SRD completo.
 

@@ -89,7 +89,7 @@ function baseFor(item,level,edition){
 }
 
 test('every licensed document follows the real drop pipeline only into its selected edition without ordinary preload',async t=>{
-  assert.equal(items.length,2535);assert.equal(packs.length,20);
+  assert.equal(items.length,2536);assert.equal(packs.length,20);
   const totals={drops:0,ordinary:0,advanced:0,singleReads:0,dependencyReads:0,dependencyDocuments:0,maxDependencyDocuments:0};
   const byType={};
   for(const item of items)for(const edition of ['2014','2024']){
@@ -113,8 +113,8 @@ test('every licensed document follows the real drop pipeline only into its selec
     }
     assert.deepEqual(item,before,`Source mutation: ${item.name}`);
   }
-  assert.equal(totals.drops,2535);assert.equal(totals.advanced,93);assert.equal(totals.ordinary,2442);
-  assert.equal(totals.singleReads,2535);assert.equal(Object.keys(byType).length,10); // No synthetic effects in the licensed SRD.
+  assert.equal(totals.drops,2536);assert.equal(totals.advanced,93);assert.equal(totals.ordinary,2443);
+  assert.equal(totals.singleReads,2536);assert.equal(Object.keys(byType).length,10); // No synthetic effects in the licensed SRD.
   t.diagnostic(JSON.stringify({totals,byType}));
 });
 
@@ -134,7 +134,7 @@ test('all real documents respect monster routing and reject unsupported types be
     // monster sheets never invoke advancement/dependency loading or import.
     assert.equal(calls.single,1);assert.equal(calls.state,0);assert.equal(calls.batches,0);assert.equal(calls.imports,0);
   }
-  assert.equal(accepted+rejected,5070);assert.ok(accepted>0&&rejected>0);t.diagnostic(JSON.stringify({accepted,rejected}));
+  assert.equal(accepted+rejected,5072);assert.ok(accepted>0&&rejected>0);t.diagnostic(JSON.stringify({accepted,rejected}));
 });
 
 test('all 93 advanced documents preserve resolved semantics across levels and alternative answers',async t=>{

@@ -119,7 +119,7 @@ class ReleasedHostContractTests(TestCase):
             visible[edition] = {pack['id'] for pack in item_packs}
             self.assertEqual({pack['id'] for pack in invoke(self.campaign.pk, self.player.pk, 'compendiums', 'state', {})['packs']},
                              visible[edition])
-        self.assertEqual(sum(seen.values()), 2535)
+        self.assertEqual(sum(seen.values()), 2536)
         self.assertFalse(visible['2014'] & visible['2024'])
         visible_ids = visible['2014']
         first = packs[0]

@@ -113,7 +113,7 @@ test('preflight rechecks cancellation and edit access after an asynchronous comp
  }
 });
 
-test('all 2535 licensed entries in 20 packs route only to the selected edition without changing source data',()=>{
+test('all 2536 licensed entries in 20 packs route only to the selected edition without changing source data',()=>{
  const schema=read('schemas/item.schema.json');
  let packs=0,entries=0;
  for(const edition of ['2014','2024'])for(const pack of collections[edition].packs){
@@ -128,9 +128,9 @@ test('all 2535 licensed entries in 20 packs route only to the selected edition w
    const owned=ownedItem(entry);assert.equal(owned.data.rulesEdition,edition);assert.deepEqual(owned.data,entry.data);
   }
  }
- assert.equal(packs,20);assert.equal(entries,2535);
+ assert.equal(packs,20);assert.equal(entries,2536);
  const derived=Object.values(collections).flatMap(collection=>collection.packs.flatMap(pack=>pack.entries)).filter(entry=>entry.data.provenance.derivedFrom);
- assert.equal(derived.length,11);assert.equal(entries-derived.length,2524);
+ assert.equal(derived.length,11);assert.equal(entries-derived.length,2525);
 });
 
 test('all real native compendium entries copy only into the selected edition with unchanged data and provenance',async()=>{

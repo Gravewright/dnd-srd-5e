@@ -49,11 +49,16 @@ def validate(root=ROOT):
                 assert data['rulesEdition'] == edition
                 source = data['provenance']
                 assert source['contentLicense'] == 'CC-BY-4.0'
-                assert source['sourceCommit'] == provenance['upstream']['commit']
-                assert source['sourcePath'] and source['sourceId']
-                assert source['sourcePath'].startswith('packs/_source/') and '..' not in Path(source['sourcePath']).parts
-                assert re.fullmatch('[a-f0-9]{40}', source['sourceGitBlob'])
                 assert re.fullmatch('[a-f0-9]{64}', source['sourceSha256'])
+                if source.get('adaptation') == 'Direct official PDF transcription.':
+                    # No third-party record: the page of the official PDF is the source.
+                    assert not {'sourceCommit', 'sourceId', 'sourceGitBlob'} & source.keys()
+                    assert source['sourcePath'].startswith('SRD-') and source['officialPage']
+                else:
+                    assert source['sourceCommit'] == provenance['upstream']['commit']
+                    assert source['sourcePath'] and source['sourceId']
+                    assert source['sourcePath'].startswith('packs/_source/') and '..' not in Path(source['sourcePath']).parts
+                    assert re.fullmatch('[a-f0-9]{40}', source['sourceGitBlob'])
                 assert source['officialSRD'] == provenance['official'][edition]['url']
                 assert source['officialPdfSha256'] == provenance['official'][edition]['sha256']
         assert dict(counts) == provenance['counts'][edition]
