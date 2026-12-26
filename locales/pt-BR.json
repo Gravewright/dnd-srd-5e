@@ -1106,10 +1106,10 @@
   "activityPreviousPage": "Página anterior",
   "activityNextPage": "Próxima página",
   "character.new": "Novo Personagem",
-  "character.levelUp": "Level Up",
+  "character.levelUp": "Subir de nível",
   "character.existingHelp": "Este personagem já possui dados de jogo. Crie uma ficha vazia para usar este assistente.",
-  "character.compendiumField": "Definido pelas escolhas do compêndio e pelo Level Up.",
-  "character.useLevelUp": "Use Level Up para evoluir uma classe ou adicionar outra.",
+  "character.compendiumField": "Definido pelas escolhas do compêndio e ao subir de nível.",
+  "character.useLevelUp": "Use Subir de nível para evoluir uma classe ou adicionar outra.",
   "characterSources.title": "Fontes de personagem",
   "characterSources.selected": "{count} fontes selecionadas.",
   "characterSources.none": "Nenhuma fonte selecionada. As opções de personagem estão indisponíveis.",
@@ -1165,5 +1165,7 @@
   "builderInvalidPointBuy": "Use atributos de 8 a 15 e gaste exatamente 27 pontos.",
   "builderAbilityRollError": "Não foi possível concluir a rolagem. Tente novamente para retomar as mesmas rolagens.",
   "builderAbilityMethodInvalid": "Escolha um método de geração de atributos.",
-  "editionUnavailable": "Indisponível na edição desta mesa."
+  "editionUnavailable": "Indisponível na edição desta mesa.",
+  "combat.unknownCombatant": "Combatente desconhecido",
+  "activityGMApplies": "O mestre aplica"
 }

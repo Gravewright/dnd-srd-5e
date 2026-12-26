@@ -64,7 +64,8 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     return !!own && own.id===pending.id && own.owner===pending.owner && own.owner===owner;
   }
   const snapshot = () => ({state:copy(state), isGM:actors?.is_gm===true, paused:isPaused(publicRecord?.value),canResume:canResume(),
-    tracker:copy(publicRecord?.value || {schemaVersion:1,paused:false,operation:null})});
+    tracker:copy(publicRecord?.value || {schemaVersion:1,paused:false,operation:null}),
+    readable:(actors?.actors||[]).filter(actor=>actor.canOpen!==false).map(actor=>actor.id)});
   async function refreshRecovery() {
     const stopping=publicRecord?.value.stopping, pending=stopping||publicRecord?.value.operation;
     if(!actors?.is_gm||!pending){recovery=null;recoveryKey=null;return;}

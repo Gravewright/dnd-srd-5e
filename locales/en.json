@@ -1165,5 +1165,7 @@
   "builderInvalidPointBuy": "Use scores from 8 to 15 and spend exactly 27 points.",
   "builderAbilityRollError": "The roll could not be completed. Retry to resume the same rolls.",
   "builderAbilityMethodInvalid": "Choose an ability-score method.",
-  "editionUnavailable": "Unavailable in this table’s edition."
+  "editionUnavailable": "Unavailable in this table’s edition.",
+  "combat.unknownCombatant": "Unknown combatant",
+  "activityGMApplies": "The GM applies"
 }

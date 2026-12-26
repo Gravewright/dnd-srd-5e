@@ -174,3 +174,40 @@ test('a remounted owner can resume while other GMs and players see neutral share
   } finally {for(const panel of [owner,observer,player])panel.dispose();}
   assert.equal(owner.root.children.length,0);assert.equal(owner.subscriptions(),0);
 });
+
+test('a masked combatant is named as unknown in the list, header and labels',async()=>{
+  const value=fixture({entries:[
+    {id:'linked',actor_id:'hero',token_id:'linked',name:'Hero',initiative:20,is_next:true},
+    {id:'enemy',actor_id:null,token_id:'enemy',name:'',initiative:10,is_current:true}]});
+  value.native.current_name='';value.native.next_name='Hero';
+  const panel=await mount(value,{user:'player',gm:false});
+  try {
+    const named=nodes(panel.root).filter(node=>node.className.includes('gw-combat-combatant__name')).map(node=>node.textContent);
+    assert.deepEqual(named,['Hero','combat.unknownCombatant']);
+    assert.equal(nodes(panel.root).find(node=>node.className==='gw-combat-header__current').textContent,'combat.unknownCombatant');
+    assert.equal(nodes(panel.root).some(node=>node.dataset.gw5CombatMenu==='enemy'),false,'An unreadable combatant has no sheet action.');
+  } finally {panel.dispose();}
+});
+
+test('table storage is checked every 60 seconds instead of every 2, and on demand while a command runs elsewhere',async t=>{
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  const settle=async()=>{for(let count=0;count<30;count++)await new Promise(setImmediate);};
+  const value=fixture();let reads=0;
+  const panel=await mount(value);
+  try {
+    value.hooks.storage=call=>{if(call.method==='get'&&call.scope==='table')reads++;};
+    t.mock.timers.tick(59999);await settle();assert.equal(reads,0,'No idle reading between checks.');
+    t.mock.timers.tick(1);await settle();assert.equal(reads,1);
+    // The host repeats combat.changed after a reconnection.
+    panel.emit('combat.changed',{sceneId:'scene',state:structuredClone(value.native)});await settle();
+    assert.equal(reads,2);
+    const table=value.maps.table,key='combat.scene.scene',busy={schemaVersion:1,paused:false,completed:[],operation:{id:'other',owner:'other',kind:'native-nextTurn'}};
+    table.set(key,{value:busy,revision:'900'});
+    panel.emit('combat.changed',{sceneId:'scene',state:structuredClone(value.native)});await settle();
+    assert.ok(panel.text().includes('combat.progressTurn'));
+    table.set(key,{value:{...busy,operation:null},revision:'901'});
+    t.mock.timers.tick(1000);await settle();
+    assert.equal(panel.text().includes('combat.progressTurn'),false,'The finished command clears without waiting a minute.');
+    const quiet=reads;t.mock.timers.tick(50000);await settle();assert.equal(reads,quiet);
+  } finally {panel.dispose();}
+});

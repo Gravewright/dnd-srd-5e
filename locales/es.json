@@ -1165,5 +1165,7 @@
   "builderInvalidPointBuy": "Usa valores de 8 a 15 y gasta exactamente 27 puntos.",
   "builderAbilityRollError": "No se pudo completar la tirada. Vuelve a intentarlo para reanudar las mismas tiradas.",
   "builderAbilityMethodInvalid": "Elige un método de generación de características.",
-  "editionUnavailable": "No disponible en la edición de esta mesa."
+  "editionUnavailable": "No disponible en la edición de esta mesa.",
+  "combat.unknownCombatant": "Combatiente desconocido",
+  "activityGMApplies": "Lo aplica el director"
 }

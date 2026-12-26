@@ -2,6 +2,7 @@ import {createCombatController} from './combat-controller.js';
 import {mountSheet,openModal} from './sheet.js';
 import {openLegacyMigration} from './legacy-ui.js';
 
+const CHECK_INTERVAL=60000,PENDING_CHECK=1000;
 const identity=entry=>entry.token_id?{tokenId:entry.token_id}:{actorId:entry.actor_id};
 const progressKey=action=>{
   if(action.startsWith('initiative/roll-')||action.startsWith('initiative-'))return 'combat.progressInitiative';
@@ -28,11 +29,13 @@ export async function mountTracker(block,system) {
   shell.addEventListener('change',event=>event.stopPropagation(),{signal});
   const target=doc.createElement('div');target.className='gw-combat-panel__state';shell.append(target);root.append(shell);
   let current,busy=false,disposed=false,errorKey='',lastTask,reloading,dirty=false,lastPublic='',lastRender='',poll,polling,progress='combat.progressUpdate';
-  let projections={},actorsProjection;
+  let projections={},actorsProjection,pendingTimer,pendingWait=PENDING_CHECK,pendingId;
   const publicState=value=>JSON.stringify([value.tracker,value.canResume]);
   const pendingProgress=()=>current?.tracker.stopping?'combat.progressStop':progressKey(current?.tracker.operation?.kind||'');
   const subscriptions=[],modals=new Set();
   let actionMenu;
+  // The host sends an empty name when this member may not know who it is.
+  const nameOf=value=>String(value||'').trim()||t('combat.unknownCombatant');
   const el=(tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;};
   function glyph(name) {
     const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');
@@ -114,7 +117,7 @@ export async function mountTracker(block,system) {
       do {
         dirty=false;const incoming=projections;projections={};
         current=await controller.refresh({...actorsProjection?{actors:actorsProjection}:{},...incoming});
-        lastPublic=publicState(current);if(!disposed)render();
+        lastPublic=publicState(current);if(!disposed){render();watchPending();}
       }while(dirty&&!disposed&&!busy);
     })().catch(error=>{if(!disposed){errorKey=errorMessage(error);render();}}).finally(()=>{reloading=null;});
     return reloading;
@@ -209,7 +212,7 @@ export async function mountTracker(block,system) {
     trigger.title=t('combat.actions');trigger.setAttribute('aria-label',t('combat.actions'));trigger.setAttribute('aria-haspopup','menu');
     trigger.setAttribute('aria-expanded','false');trigger.append(glyph('actions'));
     const item=(action,key,task,disabled=false)=>entries.push([action,key,task,disabled]);
-    item('token/sheet','combat.openSheet',()=>openSheet(entry));
+    if(entry.actor_id&&(current.isGM||entry.canControl||current.readable?.includes(entry.actor_id)))item('token/sheet','combat.openSheet',()=>openSheet(entry));
     if(current.isGM) {
       const command=(method,payload={})=>()=>controller.execute(method,{...identity(entry),...payload});
       item('initiative/roll-one','combat.rollOne',()=>controller.rollInitiative('one',entry),locked||!current.state.config?.formula);
@@ -220,6 +223,7 @@ export async function mountTracker(block,system) {
       item('flags/defeated',entry.defeated?'combat.restore':'combat.defeat',command('toggle',{defeated:!entry.defeated}),locked);
       item('combatants/remove','combat.remove',command('remove'),locked);
     }
+    if(!entries.length){wrap.hidden=true;return wrap;}
     trigger.onclick=event=>{event.stopPropagation();showActions(trigger,entries);};
     trigger.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){
       event.preventDefault();event.stopPropagation();showActions(trigger,entries,event.key==='ArrowUp');
@@ -232,16 +236,16 @@ export async function mountTracker(block,system) {
     row.append(el('span','gw-combat-combatant__position'+(entry.is_current?' gw-combat-combatant__turn-star':''),entry.is_current?'★':entry.position));
     const portrait=el('span','gw-combat-combatant__portrait');
     if(entry.portrait_url){const image=el('img');image.src=entry.portrait_url;image.alt='';image.loading='lazy';portrait.append(image);}
-    else portrait.append(el('span','gw-combat-combatant__initial',String(entry.name||'?').trim().charAt(0).toUpperCase()));
+    else portrait.append(el('span','gw-combat-combatant__initial',nameOf(entry.name).charAt(0).toUpperCase()));
     row.append(portrait);
-    const main=el('div','gw-combat-combatant__main');main.append(el('span','gw-combat-combatant__name',entry.name));
+    const main=el('div','gw-combat-combatant__main');main.append(el('span','gw-combat-combatant__name',nameOf(entry.name)));
     const meta=[];if(entry.conditions_count)meta.push(`${entry.conditions_count} ⊘`);if(entry.effects_count)meta.push(`${entry.effects_count} ✦`);
     if(meta.length)main.append(el('span','gw-combat-combatant__meta',meta.join(' · ')));
     for(const resource of entry.bars||(entry.bar?[entry.bar]:[])) {
       const slot=resource.slot||'bar_1',percent=Math.max(0,Math.min(100,Number(resource.percent)||0));
       const bar=el('button',`gw-combat-bar ${percent<=25?'is-critical':percent<=50?'is-wounded':'is-healthy'}${slot==='bar_2'?' gw-combat-bar--secondary':''}`);
       bar.type='button';bar.dataset.gw5CombatAction='resource/edit';bar.dataset.gw5ResourceSlot=slot;bar.disabled=busy||!entry.canControl;
-      bar.setAttribute('aria-label',`${t('combat.resource')}: ${entry.name}, ${resource.value}/${resource.max}`);
+      bar.setAttribute('aria-label',`${t('combat.resource')}: ${nameOf(entry.name)}, ${resource.value}/${resource.max}`);
       const track=el('span','gw-combat-bar__track'),fill=el('span','gw-combat-bar__fill');fill.style.width=`${percent}%`;track.append(fill);
       bar.append(track,el('span','gw-combat-bar__value',`${resource.value}/${resource.max}`));
       bar.onclick=event=>{event.stopPropagation();void run(()=>formModal('combat.resource','combat.value',resource.value,value=>controller.setResource(entry,slot,value)));};
@@ -251,7 +255,7 @@ export async function mountTracker(block,system) {
     if(current.isGM) {
       const input=el('input','gw-combat-combatant__score gw-combat-combatant__score--editable');input.type='number';input.step='any';input.min='-1000000';input.max='1000000';
       input.value=entry.initiative??'';input.placeholder='—';input.disabled=locked||busy;input.dataset.gw5CombatInitiative=entry.id;
-      input.setAttribute('aria-label',`${t('combat.initiative')}: ${entry.name}`);
+      input.setAttribute('aria-label',`${t('combat.initiative')}: ${nameOf(entry.name)}`);
       input.onchange=event=>{event.stopPropagation();void run(async()=>{
         if(!input.value.trim()||!input.checkValidity())throw Object.assign(new Error('combat.invalidResource'),{code:'combat.invalidResource'});
         await controller.execute('setInitiative',{...identity(entry),value:Number(input.value)});
@@ -273,8 +277,8 @@ export async function mountTracker(block,system) {
     const {state,isGM,paused,tracker}=current,pending=!!(tracker.operation||tracker.stopping),locked=paused||pending,canStop=state.active||pending;
     target.classList.toggle('is-active',!!state.active);
     const header=el('header','gw-combat-header');header.append(el('strong','gw-combat-header__title',state.active?t('combat.round',{round:state.round}):t('combat.inactive')));
-    if(state.active)header.append(el('span','gw-combat-header__current',state.current_name||'—'));
-    if(state.next_name)header.append(el('span','gw-combat-header__next',t('combat.nextUp',{name:state.next_name})));target.append(header);
+    if(state.active)header.append(el('span','gw-combat-header__current',state.combatants.some(entry=>entry.is_current)?nameOf(state.current_name):'—'));
+    if(state.next_name||state.active&&state.combatants.some(entry=>entry.is_next))header.append(el('span','gw-combat-header__next',t('combat.nextUp',{name:nameOf(state.next_name)})));target.append(header);
     if(isGM) {
       const toolbar=el('div','gw-combat-toolbar');
       toolbar.append(button(canStop?'end':'start',canStop?'combat.stop':'combat.start',canStop?()=>controller.stop():()=>controller.start(),
@@ -314,14 +318,25 @@ export async function mountTracker(block,system) {
   }
   subscriptions.push(api.i18n.onChange(()=>render(true)));
   if(system.compatibility)subscriptions.push(system.compatibility.subscribe(()=>render()));
-  function dispose(){if(disposed)return;disposed=true;dismissActions();clearInterval(poll);for(const unsubscribe of subscriptions)unsubscribe?.();for(const window of modals)window.close(true);shell.remove();}
+  function dispose(){if(disposed)return;disposed=true;dismissActions();clearInterval(poll);clearTimeout(pendingTimer);for(const unsubscribe of subscriptions)unsubscribe?.();for(const window of modals)window.close(true);shell.remove();}
   signal.addEventListener('abort',dispose,{once:true});
   await refresh();
   if(disposed)return dispose;
-  poll=setInterval(()=>{
+  // Table storage has no change event. Events and reconnection already read it;
+  // this check covers a pause made on another screen.
+  poll=setInterval(syncPublic,CHECK_INTERVAL);
+  return dispose;
+  function syncPublic() {
     if(disposed||busy||reloading||polling||!root.isConnected||!root.getClientRects().length)return;
     polling=controller.syncPublic().then(snapshot=>{if(disposed)return;const value=publicState(snapshot);if(value!==lastPublic){lastPublic=value;current=snapshot;render();}})
-      .catch(error=>{if(!disposed){errorKey=errorMessage(error);render();}}).finally(()=>{polling=undefined;});
-  },2000);
-  return dispose;
+      .catch(error=>{if(!disposed){errorKey=errorMessage(error);render();}}).finally(()=>{polling=undefined;watchPending();});
+  }
+  // Another screen releases its command without an event. Look again only while
+  // that command is shown as running, less often each time.
+  function watchPending() {
+    const running=current?.tracker.operation||current?.tracker.stopping;
+    if(!running||running.id!==pendingId){clearTimeout(pendingTimer);pendingTimer=undefined;pendingWait=PENDING_CHECK;pendingId=running?.id;}
+    if(!running||disposed||busy||pendingTimer)return;
+    pendingTimer=setTimeout(()=>{pendingTimer=undefined;pendingWait=Math.min(CHECK_INTERVAL,pendingWait*2);syncPublic();if(!polling)watchPending();},pendingWait);
+  }
 }
