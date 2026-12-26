@@ -9,6 +9,7 @@ import {mountEffectPresets} from './effect-presets-ui.js';
 import {createActivityUI} from './activity-ui.js';
 import {createActorUpdates} from './sheet-updates.js';
 import {createCharacterSources,mergeCharacterRules,SRD_SOURCE_EDITIONS} from './character-sources.js';
+import {mountDeathMarkers} from './death-marker.js';
 import {renderCharacterSources} from './character-sources-ui.js';
 
 let host, system, settingsModal,releaseCatalog;
@@ -48,6 +49,7 @@ export default {
       await binding.ready;return binding.dispose;
     }});
     register('combat.tracker',{mode:'replace',mount:block=>mountTracker(block,system)});
+    register('scene.controls',{mode:'augment',mount:block=>mountDeathMarkers(block,system)});
   },
   async customize() {
     if(settingsModal?.isConnected){settingsModal.focus();return;}
