@@ -50,3 +50,17 @@ test('2014 stat blocks end with their own text, without the heading or paragraph
  assert.doesNotMatch(entries.get('Swarm of Ravens').description,/Wasps/);
  assert.doesNotMatch(entries.get('Mage').actions_text,/Mages spend/);assert.match(entries.get('Mage').description,/Mages spend/);
 });
+const flat=text=>text.replace(/\s+/g,' ');
+test('blocks split across PDF pages keep the official text and values',()=>{
+ const text=(edition,name)=>flat(read(`compendiums/monsters-${edition}.json`).packs[0].entries.find(entry=>entry.name===name).data.description);
+ for(const [edition,name,printed] of [
+  ['2014','Magma Mephit','Innate Spellcasting (1/Day). The mephit can innately cast heat metal (spell save DC 10), requiring no material components. Its innate spellcasting ability is Charisma.'],
+  ['2014','Chain Devil','If the creature can see the devil, it must succeed on a DC 14 Wisdom saving throw or be frightened until the end of its turn.'],
+  ['2014','Drow','Hand Crossbow. Ranged Weapon Attack: +4 to hit, range 30/120 ft., one target. Hit: 5 (1d6 + 2) piercing damage, and the target must succeed on a DC 13 Constitution saving throw or be poisoned for 1 hour.'],
+  ['2014','Giant Wasp','Sting. Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 5 (1d6 + 2) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 10 (3d6) poison damage on a failed save, or half as much damage on a successful one.'],
+  ['2014','Succubus/Incubus','The target must make a DC 15 Constitution saving throw against this magic, taking 32 (5d10 + 5) psychic damage on a failed save, or half as much damage on a successful one.'],
+  ['2024','Bone Devil','Infernal Sting. Melee Attack Roll: +8, reach 10 ft. Hit: 15 (2d10 + 4) Piercing damage plus 18 (4d8) Poison damage, and the target has the Poisoned condition until the start of the devil’s next turn.'],
+  ['2024','Invisible Stalker','Vortex. Constitution Saving Throw: DC 14, one Large or smaller creature in the stalker’s space. Failure: 7 (1d8 + 3) Thunder damage, and the target has the Grappled condition (escape DC 13).'],
+ ])assert.ok(text(edition,name).includes(printed),name);
+ for(const {name,data} of read('compendiums/monsters-2024.json').packs[0].entries)assert.doesNotMatch(data.traits,/MOD SAVE/,name);
+});

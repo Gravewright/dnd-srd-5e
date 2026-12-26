@@ -206,6 +206,8 @@ def convert(entry):
     data = entry['data']
     if data['rulesEdition'] == '2014':
         tidy(entry['name'], data)
+    elif '\nTraits\n' not in data['description']:
+        data['traits'] = ''  # The extraction stored the ability table of blocks without traits.
     data.update(creature(data))
     data.update(defenses(data))
     data.update(legendary(data))
