@@ -3,7 +3,7 @@
  * Prepared payloads and UUIDs survive lost replies and failed checkpoints.
  */
 import {deriveActivities,findActivityItem,activityFormula,activitySaveDC,consumeActivity} from './activities.js';
-import {damage,heal,grantTemporaryHP,automaticFailure,CONDITIONS} from './rules.js';
+import {damage,damageSource,heal,grantTemporaryHP,automaticFailure,CONDITIONS} from './rules.js';
 import {rollResult} from './automation.js';
 
 const copy=value=>structuredClone(value);
@@ -145,6 +145,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
         if(phase==='save'&&automaticFailure(data,{id:`roll.save.${action.activity.saveAbility}`}))return {automaticFailure:true,dc};
         return {expression:activityFormula(action.activity,phase,data,item,settings),
           label:String(action.activity.label||t('activity')).slice(0,48),visibility:recipient.hidden?'gm':settings.visibility||'public',dc,
+          ...(phase==='damage'?{source:damageSource(item,action.activity.kind)}:{}),
           critical:phase==='damage'&&action.activity.damageKind==='damage'&&settings.critical===true&&
             item.data?.formulaProfile?.critical!==false&&!(action.activity.kind==='feature'&&item.data?.breathWeapon)};
       });
@@ -154,7 +155,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
       const message=await api.dice.roll(payload.expression,{label:payload.label,visibility:payload.visibility},{requestId,signal});
       const result=rollResult(message);
       return {message,total:result.total,natural:result.natural??null,expression:payload.expression,
-        critical:payload.critical===true,
+        critical:payload.critical===true,...(payload.source?{source:payload.source}:{}),
         ...(payload.dc!==null?{dc:payload.dc,success:result.total>=payload.dc}:{})};
     });
     const messageId=result.message?.id;
@@ -164,8 +165,8 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     });
     return result;
   }
-  async function apply(id,target,{multiplier=1,critical=false}={}) {
-    if(![0,0.5,1,2].includes(multiplier))throw fail('activity_invalid');
+  async function apply(id,target,{multiplier=1,critical=false,accepted=[]}={}) {
+    if(![0,0.5,1,2].includes(multiplier)||!Array.isArray(accepted))throw fail('activity_invalid');
     const action=await read(id);await sheet(action.source);
     const rolled=await storage.user.get(stepKey(id,'damage'));
     if(!rolled?.value.done||!action.activity.damageKind)throw fail('activity_roll_required');
@@ -174,7 +175,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
       const kind=action.activity.damageKind;
       if(kind==='healing')heal(data,amount);
       else if(kind==='temporary')grantTemporaryHP(data,amount);
-      else damage(data,amount,{damageType:action.activity.damageType,critical});
+      else damage(data,amount,{damageType:action.activity.damageType,critical,source:rolled.value.result.source,accepted});
       return {applied:true,amount,multiplier,kind,documentKey:recipient.documentKey};
     }));
   }

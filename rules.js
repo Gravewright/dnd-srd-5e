@@ -99,6 +99,40 @@ export function mechanicalTraits(d){
 export function damageTraits(d){
   const result={};for(const key of ['resistances','immunities','vulnerabilities'])result[key]=[...new Set([...(Array.isArray(d.damageTraits?.[key])?d.damageTraits[key]:[]),...activeTraitItems(d).flatMap(item=>Array.isArray(item.data?.damageTraits?.[key])?item.data.damageTraits[key]:[])])];return result;
 }
+/** Whether a qualified defense applies: true, false, or null while the attack does not say. */
+export function requirementState(requires={},source={}){
+  let unknown=false;
+  for(const [key,value] of Object.entries(requires)){
+    if(typeof source?.[key]!=='boolean')unknown=true;
+    else if(source[key]!==value)return false;
+  }
+  return unknown?null:true;
+}
+const conditionalRows=d=>(Array.isArray(d.conditionalDamageTraits)?d.conditionalDamageTraits:[]).map((row,index)=>({...row,index}))
+  .filter(row=>['resistances','immunities','vulnerabilities'].includes(row.kind)&&Array.isArray(row.types));
+const knownSource=(d,source,type)=>({...source,...(DAMAGE_TYPES.includes(d.chosenDamageType)?{chosen:d.chosenDamageType===type}:{})});
+/** Qualified defenses the attack leaves undecided. Only the GM's answer applies them. */
+export function undecidedTraits(d,types,source={}){
+  return conditionalRows(d).filter(row=>types.some(type=>row.types.includes(type)&&requirementState(row.requires,knownSource(d,source,type))===null));
+}
+/** What is known about a damage source. Anything not recorded stays unknown. */
+export function damageSource(item,kind){
+  const data=item?.data||{},source={};
+  if(kind==='spell'||item?.type==='spell')return {spell:true,magical:true};
+  if(kind==='weapon'||item?.type==='weapon')source.spell=false;
+  for(const key of ['magical','silvered','adamantine'])if(typeof data[key]==='boolean')source[key]=data[key];
+  if(numeric(data.magicBonus)>0||typeof data.rarity==='string'&&!['','none','mundane','common'].includes(data.rarity))source.magical=true;
+  return source;
+}
+function defenseAgainst(d,type,source={},accepted=[]){
+  const traits=damageTraits(d),result={};
+  for(const kind of ['resistances','immunities','vulnerabilities'])result[kind]=!!type&&(traits[kind].includes(type)||conditionalRows(d).some(row=>{
+    if(row.kind!==kind||!row.types.includes(type))return false;
+    const state=requirementState(row.requires,knownSource(d,source,type));
+    return state===true||state===null&&accepted.includes(row.index);
+  }));
+  return result;
+}
 function effects(d) {
   const result=[...(Array.isArray(d.effects)?d.effects:[])];
   for(const key of ['inventory','weapons','equipment','features'])for(const item of Array.isArray(d[key])?d[key]:[])if((key==='features'?item?.enabled!==false:item?.equipped===true)&&Array.isArray(item?.data?.modifiers))result.push(item);
@@ -362,7 +396,7 @@ export function derive(raw, type, schema, edition) {
   if(!Number.isFinite(raw.hpConModifier))delete d.hpConModifier;
   if(!Number.isFinite(raw.lastLongRest))delete d.lastLongRest;
   d.level = Math.max(1,Math.min(20,Math.trunc(numeric(d.level,1))));
-  d.exhaustion = Math.max(0,Math.min(6,integer(d.exhaustion)));
+  d.exhaustion = Array.isArray(d.conditionImmunities)&&d.conditionImmunities.includes('exhaustion')?0:Math.max(0,Math.min(6,integer(d.exhaustion)));
   if (type === 'character') d.prof = 2 + Math.floor((d.level-1)/4);
   for (const ability of ABILITIES) {
     set(d,`abilities.${ability}.effectiveScore`,effectiveAbilityScore(d,ability));
@@ -426,20 +460,41 @@ export function edit(d, path, value) {
   }
   set(d,bar || path,value);
 }
-export function incomingDamage(d,amount,damageType='') {
-  amount=Math.max(0,Math.floor(numeric(amount)));
-  if(damageType&&!DAMAGE_TYPES.includes(damageType))throw new RuleError('invalid_damage_type');
-  const active=modifiers(d,['damage.received',...(damageType?[`damage.received.${damageType}`]:[])]),traits=damageTraits(d);
-  const petrified=conditionSet(d).has('petrified');
-  if(active.some(x=>x.operation==='immunity')||damageType&&traits.immunities?.includes(damageType)||petrified&&d.rulesEdition!=='2024'&&damageType==='poison')return 0;
-  amount=Math.max(0,amount-active.filter(x=>x.operation==='reduce').reduce((sum,x)=>sum+Math.max(0,numeric(x.value)),0));
-  if(petrified||active.some(x=>x.operation==='resistance')||damageType&&traits.resistances?.includes(damageType))amount=Math.floor(amount/2);
-  if(active.some(x=>x.operation==='vulnerability')||damageType&&traits.vulnerabilities?.includes(damageType))amount*=2;
-  return Math.max(0,Math.floor(amount));
+export function incomingDamage(d,amount,damageType='',options={}) {
+  return incomingParts(d,[{amount,type:damageType}],options)[0].amount;
 }
-export function damage(d,amount,{damageType='',critical=false,edition=d.rulesEdition||'2014',nonlethal=false,melee=false}={}) {
+/** Resist each damage type on its own. A flat reduction is spent once across the parts. */
+export function incomingParts(d,parts,{source={},accepted=[]}={}) {
+  const petrified=conditionSet(d).has('petrified'),spent=new Map();
+  return parts.map(({amount,type=''})=>{
+    amount=Math.max(0,Math.floor(numeric(amount)));
+    if(type&&!DAMAGE_TYPES.includes(type))throw new RuleError('invalid_damage_type');
+    const active=modifiers(d,['damage.received',...(type?[`damage.received.${type}`]:[])]),traits=defenseAgainst(d,type,source,accepted);
+    if(active.some(x=>x.operation==='immunity')||traits.immunities||petrified&&d.rulesEdition!=='2024'&&type==='poison')return {amount:0,type};
+    for(const change of active.filter(x=>x.operation==='reduce')){
+      const reduced=Math.min(amount,Math.max(0,numeric(change.value)-(spent.get(change)||0)));
+      amount-=reduced;spent.set(change,(spent.get(change)||0)+reduced);
+    }
+    if(petrified||active.some(x=>x.operation==='resistance')||traits.resistances)amount=Math.floor(amount/2);
+    if(active.some(x=>x.operation==='vulnerability')||traits.vulnerabilities)amount*=2;
+    return {amount:Math.max(0,Math.floor(amount)),type};
+  });
+}
+/** Halve or double a total and keep it split by damage type. */
+export function scaleParts(parts,multiplier){
+  const whole=parts.map(part=>({...part,amount:Math.max(0,Math.floor(numeric(part.amount)))}));
+  const target=Math.floor(whole.reduce((sum,part)=>sum+part.amount,0)*multiplier);
+  const result=whole.map(part=>({...part,amount:Math.floor(part.amount*multiplier)}));
+  let missing=target-result.reduce((sum,part)=>sum+part.amount,0);
+  for(const [index,part] of result.entries())if(missing>0&&part.amount<whole[index].amount*multiplier){part.amount++;missing--;}
+  return result;
+}
+/** `amount` is a number of one `damageType`, or a list of {amount,type} parts from one hit. */
+export function damage(d,amount,{damageType='',critical=false,edition=d.rulesEdition||'2014',nonlethal=false,melee=false,source={},accepted=[]}={}) {
   ensureBars(d);const death=deathState(d),before=d.bars.bar_1.value;
-  amount=incomingDamage(d,amount,damageType);if(!amount)return syncHP(d);
+  const taken=incomingParts(d,Array.isArray(amount)?amount:[{amount,type:damageType}],{source,accepted});
+  if(Array.isArray(amount))damageType=taken.find(part=>part.amount>0)?.type||'';
+  amount=taken.reduce((sum,part)=>sum+part.amount,0);if(!amount)return syncHP(d);
   const absorbed=Math.min(d.bars.bar_2.value,amount),remaining=amount-absorbed;
   d.bars.bar_2.value-=absorbed;d.bars.bar_1.value=Math.max(0,before-remaining);
   d.lastDamage={amount,absorbed,hpLoss:Math.min(before,remaining),damageType};

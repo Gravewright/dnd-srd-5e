@@ -1167,5 +1167,14 @@
   "builderAbilityMethodInvalid": "Choose an ability-score method.",
   "editionUnavailable": "Unavailable in this table’s edition.",
   "combat.unknownCombatant": "Unknown combatant",
-  "activityGMApplies": "The GM applies"
+  "activityGMApplies": "The GM applies",
+  "conditionalDefense": "{kind}: {text}",
+  "monsterDefenseData": "Damage and conditions",
+  "monsterConditionImmunities": "Condition immunities",
+  "defenseNone": "Normal",
+  "defenseResistance": "Resistance",
+  "defenseImmunity": "Immunity",
+  "defenseVulnerability": "Vulnerability",
+  "conditionExhaustion": "Exhaustion",
+  "monsterDamageChoice": "Chosen damage type"
 }

@@ -1,4 +1,4 @@
-import {get,numeric} from './rules.js';
+import {get,numeric,DAMAGE_TYPES,CONDITIONS} from './rules.js';
 import {icon} from './icons.js';
 
 const element=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
@@ -30,6 +30,35 @@ export function renderMonster(env){
     ...['sheet.senses','sheet.languages','sheet.resistances'].map(find).filter(Boolean),
   ];
   for(const definition of profileFields){const source=find(definition.path);if(source)used.add(source);}
+  const named=(prefix,id)=>t(prefix+id[0].toUpperCase()+id.slice(1));
+  function chooser(label,options,value,onChange){
+    const wrap=element(doc,'label','gw5-field',label),input=element(doc,'select');input.setAttribute('aria-label',label);input.disabled=!env.view().canEdit;
+    for(const [id,text]of options){const option=element(doc,'option','',text);option.value=id;input.append(option);}
+    input.value=value;input.onchange=()=>onChange(input.value);wrap.append(input);return wrap;
+  }
+  // The numbers used when damage or a condition reaches this creature.
+  function openDefenses(){
+    const modal=openModal(t('monsterDefenseData')),body=element(doc,'div','gw5-modal-body'),draft=env.draft(),grid=element(doc,'div','gw5-monster-settings-grid');modal.append(body);
+    const kinds={resistances:'defenseResistance',immunities:'defenseImmunity',vulnerabilities:'defenseVulnerability'};
+    for(const type of DAMAGE_TYPES){
+      const current=Object.keys(kinds).find(kind=>env.draft().damageTraits?.[kind]?.includes(type))||'';
+      grid.append(chooser(named('damageType',type),[['',t('defenseNone')],...Object.entries(kinds).map(([kind,key])=>[kind,t(key)])],current,value=>{
+        const traits=structuredClone(env.draft().damageTraits||{});
+        for(const kind of Object.keys(kinds))traits[kind]=[...(traits[kind]||[]).filter(entry=>entry!==type),...(value===kind?[type]:[])];
+        env.changed('sheet.damageTraits',traits);
+      }));
+    }
+    body.append(grid);
+    for(const trait of [...(draft.conditionalDamageTraits||[]),...(draft.conditionalConditionImmunities||[]).map(trait=>({...trait,kind:'monsterConditionImmunities'}))])body.append(element(doc,'span','gw5-item-detail',t('conditionalDefense',{kind:t(trait.kind),text:trait.text})));
+    const immune=element(doc,'fieldset','gw5-condition-grid');immune.append(element(doc,'legend','',t('monsterConditionImmunities')));
+    for(const id of [...CONDITIONS.filter(id=>id!=='surprised'),'exhaustion']){
+      const label=element(doc,'label','gw5-checkbox',named('condition',id)),input=element(doc,'input');input.type='checkbox';input.checked=(draft.conditionImmunities||[]).includes(id);input.disabled=!env.view().canEdit;
+      input.onchange=()=>env.changed('sheet.conditionImmunities',[...(env.draft().conditionImmunities||[]).filter(entry=>entry!==id),...(input.checked?[id]:[])]);
+      label.append(input);immune.append(label);
+    }
+    const footer=element(doc,'footer','gw5-monster-settings-footer');footer.append(saveIndicator(),button(t('done'),async()=>{await flush();modal.close();}));body.append(immune,footer);
+    modal.addEventListener('close',()=>env.onUpdate?.(),{once:true});
+  }
   function openEditor(title,definitions){
     const modal=openModal(title),body=element(doc,'div','gw5-modal-body gw5-monster-settings'),fields=element(doc,'div','gw5-monster-settings-grid');
     modal.append(body);body.append(fields);
@@ -65,7 +94,7 @@ export function renderMonster(env){
   const counters=element(doc,'div','gw5-monster-legendary-counters');for(const entry of tracks)counters.append(render(entry));legendary.append(counters);resources.append(legendary);play.append(resources);
 
   const defenses=section('monsterDefenses','gw5-monster-defenses'),defenseValues=element(doc,'div','gw5-monster-defense-values');
-  for(const path of ['sheet.senses','sheet.languages','sheet.resistances']){const entry=find(path);if(entry)defenseValues.append(readable(path,entry.labelKey,path==='sheet.resistances'?'gw5-monster-defense-wide':''));}defenses.append(defenseValues);play.append(defenses);
+  for(const path of ['sheet.senses','sheet.languages','sheet.resistances']){const entry=find(path);if(entry)defenseValues.append(readable(path,entry.labelKey,path==='sheet.resistances'?'gw5-monster-defense-wide':''));}const editDefenses=iconButton(t('monsterDefenseData'),'shield',openDefenses);editDefenses.dataset.gw5MonsterDefenses='';defenses.querySelector('h3').append(editDefenses);defenses.append(defenseValues);play.append(defenses);
 
   function prose(entry,label){
     used.add(entry);const box=element(doc,'details','gw5-monster-prose'),summary=element(doc,'summary'),heading=element(doc,'span','',t(label));

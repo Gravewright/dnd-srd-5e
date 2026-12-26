@@ -1,6 +1,6 @@
 import {deriveActivities} from './activities.js';
 import {createActivityController} from './activity-controller.js';
-import {derive,numeric} from './rules.js';
+import {derive,numeric,undecidedTraits} from './rules.js';
 
 const el=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
 const unavailable=error=>['permission_denied','forbidden','not_found','activity_missing'].includes(error?.code);
@@ -12,6 +12,8 @@ export function createActivityUI(host,system,openModal){
   const message=cause=>t(api.i18n.has(cause?.code)?cause.code:'activityError');
   function modal(doc,title){const window=openModal(api,doc,title,signal,t('close'));window.classList.add('gw5-activity-modal');const body=el(doc,'div','gw5-modal-body');window.append(body);return {window,body};}
   function select(doc,body,label,choices,value){const caption=t(label),wrap=el(doc,'label','gw5-field',caption),input=el(doc,'select');input.setAttribute('aria-label',caption);for(const [id,text]of choices){const option=el(doc,'option','',text);option.value=String(id);input.append(option);}input.value=String(value??choices[0]?.[0]??'');wrap.append(input);body.append(wrap);return input;}
+  function check(doc,body,caption,checked=false){const wrap=el(doc,'label','gw5-checkbox',caption),input=el(doc,'input');input.type='checkbox';input.checked=checked;input.setAttribute('aria-label',caption);wrap.append(input);body.append(wrap);return input;}
+  async function targetData(target){return (await api.actors.sheet(target.actorId,{tokenId:target.tokenId})).data;}
   function button(doc,label,run){const b=el(doc,'button','gw5-button',t(label));b.type='button';b.onclick=run;return b;}
   function noticeFor(doc){const notice=el(doc,'p','gw5-notice');notice.setAttribute('role','alert');notice.hidden=true;return notice;}
   function showError(notice,cause){if(stopped())return;notice.textContent=message(cause);notice.hidden=false;}
@@ -109,7 +111,9 @@ export function createActivityUI(host,system,openModal){
           const choices=healing?[[1,t('activityFull')]]:[[1,t('activityFull')],[0.5,t('activityHalf')],[2,t('activityDouble')],[0,t('activityNone')]];
           const initial=!healing&&saved?.success?(action.activity.onSave==='half'?0.5:action.activity.onSave==='none'?0:1):1;
           const multiplier=select(doc,row,'activityAmount',choices,initial);
-          row.append(button(doc,'apply',()=>run(async()=>{await controller.apply(action.id,target,{multiplier:Number(multiplier.value),critical:results.damage.critical===true});await draw();})));
+          const undecided=!healing&&action.activity.damageType?undecidedTraits(await targetData(target),[action.activity.damageType],results.damage.source):[];
+          const answers=undecided.map(trait=>[trait.index,check(doc,row,t('conditionalDefense',{kind:t(trait.kind),text:trait.text}))]);
+          row.append(button(doc,'apply',()=>run(async()=>{await controller.apply(action.id,target,{multiplier:Number(multiplier.value),critical:results.damage.critical===true,accepted:answers.filter(([,input])=>input.checked).map(([index])=>index)});await draw();})));
         }
         targets.append(row);
         lockControls();

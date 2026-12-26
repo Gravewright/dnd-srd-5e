@@ -1167,5 +1167,14 @@
   "builderAbilityMethodInvalid": "Escolha um método de geração de atributos.",
   "editionUnavailable": "Indisponível na edição desta mesa.",
   "combat.unknownCombatant": "Combatente desconhecido",
-  "activityGMApplies": "O mestre aplica"
+  "activityGMApplies": "O mestre aplica",
+  "conditionalDefense": "{kind}: {text}",
+  "monsterDefenseData": "Dano e condições",
+  "monsterConditionImmunities": "Imunidades a condições",
+  "defenseNone": "Normal",
+  "defenseResistance": "Resistência",
+  "defenseImmunity": "Imunidade",
+  "defenseVulnerability": "Vulnerabilidade",
+  "conditionExhaustion": "Exaustão",
+  "monsterDamageChoice": "Tipo de dano escolhido"
 }

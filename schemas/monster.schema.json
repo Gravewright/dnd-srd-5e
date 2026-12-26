@@ -1220,6 +1220,39 @@
           }
         }
       }
+    },
+    "conditionImmunities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "default": []
+    },
+    "conditionalDamageTraits": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "default": []
+    },
+    "conditionalConditionImmunities": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "default": []
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "chosenDamageType": {
+      "type": "string",
+      "default": ""
     }
   }
 }

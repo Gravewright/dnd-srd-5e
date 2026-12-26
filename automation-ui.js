@@ -198,7 +198,8 @@ export function createAutomationUI(env) {
     const selectType=select(parent,'damageType',[['','damageUntyped'],...DAMAGE_TYPES.map(id=>[id,'damageType'+id[0].toUpperCase()+id.slice(1)])]);
     const critical=check(parent,'damageCritical');
     const knockout=check(parent,'knockoutDamage');
-    return {options:()=>({damageType:selectType.value,critical:critical.checked,nonlethal:knockout.checked,melee:knockout.checked,edition:edition()})};
+    const conditional=(data().conditionalDamageTraits||[]).map((trait,index)=>{const input=check(parent,'conditionalDefense');input.parentElement.firstChild.nodeValue=t('conditionalDefense',{kind:t(trait.kind),text:trait.text});input.setAttribute('aria-label',input.parentElement.firstChild.nodeValue);return [index,input];});
+    return {options:()=>({accepted:conditional.filter(([,input])=>input.checked).map(([index])=>index),damageType:selectType.value,critical:critical.checked,nonlethal:knockout.checked,melee:knockout.checked,edition:edition()})};
   }
   function applyResult(parent,{kind,total,damageType='',critical=false,beforeApply=async()=>{}}){
     if(!['healing','temporary','damage'].includes(kind))return;
