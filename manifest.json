@@ -1,13 +1,13 @@
 {
   "id": "gravewright.5e-srd",
   "name": "DnD 5e SRD",
-  "version": "0.2.3",
-  "description": "DnD 5e SRD for Gravewright VTT 0.4.5 or newer: one browser system with character, monster and item sheets, guided character creation, licensed SRD compendiums, table-wide 2014/2024 rules and package-owned automation.",
+  "version": "0.3.0",
+  "description": "DnD 5e SRD for Gravewright VTT 0.4.6 or newer: one browser system with character, monster and item sheets, guided character creation, licensed SRD compendiums, table-wide 2014/2024 rules and package-owned automation.",
   "author": "Ricardo Tristão; Gravewright contributors",
   "license": "MIT AND CC-BY-4.0",
   "sdk": {
-    "requires": ">=1.0.0 <2.0.0",
-    "tested": "1.0.0"
+    "requires": ">=1.3.0 <2.0.0",
+    "tested": "1.3.0"
   },
   "entry": "main.js",
   "content": {

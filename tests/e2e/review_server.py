@@ -26,10 +26,10 @@ def host_root(value=None, *, allow_current=False):
         root=candidate.resolve()
         if (root/'manage.py').is_file() and (root/'gravewright/modules').is_dir():
             version=tomllib.loads((root/'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
-            if version!='0.4.5' and not allow_current:
-                raise RuntimeError('Use the released Gravewright VTT 0.4.5 checkout for this compatibility fixture.')
+            if version!='0.4.6' and not allow_current:
+                raise RuntimeError('Use the released Gravewright VTT 0.4.6 checkout for this compatibility fixture.')
             return root
-    raise RuntimeError('Pass --host-root or set GRAVEWRIGHT_TEST_HOST_ROOT to the released VTT 0.4.5.')
+    raise RuntimeError('Pass --host-root or set GRAVEWRIGHT_TEST_HOST_ROOT to the released VTT 0.4.6.')
 
 
 def available_port(preferred):

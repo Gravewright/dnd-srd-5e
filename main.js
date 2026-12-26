@@ -15,7 +15,7 @@ import {renderCharacterSources} from './character-sources-ui.js';
 let host, system, settingsModal,releaseCatalog;
 export default {
   async start(context) {
-    if(!context.i18n?.register||!context.api?.i18n?.t)throw new Error('DnD 5e SRD requires Gravewright VTT 0.2.3 or newer with the official Translator i18n API.');
+    if(!context.i18n?.register||!context.api?.i18n?.t)throw new Error('DnD 5e SRD requires Gravewright VTT 0.4.6 or newer with the official Translator i18n API.');
     if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
     host=context;
     const {schemas,layouts,locales,actions}=await context.assets.json('system.json');
