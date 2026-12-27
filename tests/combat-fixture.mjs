@@ -55,7 +55,7 @@ export function fixture({entries,data={},batch=false}={}) {
     if(domain==='dice') {
       const sides=Number(payload.expression.match(/d(\d+)/)?.[1]||6);
       const total=hooks.diceResult?await hooks.diceResult(call):sides===20?12:Math.min(sides,4);
-      result={roll:{result:{value:{value:total}}}};
+      result={roll:{result:typeof total==='object'?total:{value:{value:total}}}};
     } else if(domain==='actors') {
       const doc=resolve(payload.actorId,payload.tokenId);
       if(payload.version!==doc.version||payload.sheetVersion!==doc.sheetVersion)throw error('conflict');

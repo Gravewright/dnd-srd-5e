@@ -2,8 +2,9 @@
  * Each native command is atomic; the whole multi-document activity is not.
  * Prepared payloads and UUIDs survive lost replies and failed checkpoints.
  */
-import {deriveActivities,findActivityItem,activityFormula,activitySaveDC,consumeActivity} from './activities.js';
-import {damage,damageSource,heal,grantTemporaryHP,automaticFailure,CONDITIONS} from './rules.js';
+import {deriveActivities,findActivityItem,activityFormula,activitySaveDC,consumeActivity,damageAmounts,damagePlan} from './activities.js';
+import {applyConditionGroups,conditionGroups,monsterSpell,resolveRepeat} from './monster-actions.js';
+import {damage,damageSource,heal,grantTemporaryHP,automaticFailure,legendaryUses,scaleParts,RuleError,CONDITIONS} from './rules.js';
 import {rollResult} from './automation.js';
 
 const copy=value=>structuredClone(value);
@@ -64,13 +65,23 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
   }
   const indexId=row=>typeof row==='string'?row:row.id;
   const summary=action=>({id:action.id,source:copy(action.source),activity:{label:action.activity.label},createdAt:action.createdAt,messageIds:[]});
-  async function prepare({id=uuid(),source,collection,itemId,activityId='default',options={}}) {
+  // A stat block spell is not on the sheet: its compendium copy travels with the action.
+  const itemOf=(data,action)=>action.item?copy(action.item):findActivityItem(data,action);
+  const conditionName=id=>t('condition'+id[0].toUpperCase()+id.slice(1));
+  async function prepare({id=uuid(),source,collection,itemId,activityId='default',options={},spell}) {
     active();const existing=await storage.user.get(key(id));
     if(existing){await updateIndex(rows=>rows.some(row=>indexId(row)===id)?rows:[summary(existing.value),...rows].slice(0,100));return copy(existing.value);}
     source=context(source);const view=await sheet(source),data=derive(copy(view.data),view),item=findActivityItem(data,{collection,itemId});
-    const activity=deriveActivities(item,{collection}).find(row=>row.id===activityId);
+    let activity,cast;
+    if(spell){
+      cast=monsterSpell(spell,item,options.casting);
+      activity=deriveActivities(cast.item,{collection:'spells'}).find(row=>activityId==='default'||row.id===activityId);
+      if(activity)activity={...activity,cost:{kind:'none',amount:1},...(activity.saveAbility&&cast.dc?{saveDC:cast.dc}:{}),...(activity.attack&&cast.attack!==null?{attackFormula:`1d20 + ${cast.attack}`}:{})};
+      options={...options,casting:{...options.casting,itemId},slotLevel:cast.castLevel,casterLevel:cast.casterLevel};
+    }else activity=deriveActivities(item,{collection}).find(row=>row.id===activityId);
     if(!activity)throw fail('activity_invalid');
-    const value={id,source,collection,itemId,activity,options:copy(options),createdAt:Date.now(),steps:[]};
+    const value={id,source,collection,itemId,activity,options:copy(options),createdAt:Date.now(),steps:[],
+      ...(cast?{item:cast.item}:{}),itemName:item.name};
     await storage.user.set(key(id),value,{expectedRevision:null});
     await updateIndex(rows=>[summary(value),...rows.filter(row=>indexId(row)!==id)].slice(0,100));
     return copy(value);
@@ -78,7 +89,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
   async function registerStep(id,name) {
     for(let attempt=0;attempt<5;attempt++) {
       const saved=await record(id);if(saved.value.steps.includes(name))return;
-      if(saved.value.steps.length>=130)throw fail('activity_limit');
+      if(saved.value.steps.length>=400)throw fail('activity_limit');
       try {await storage.user.set(key(id),{...saved.value,steps:[...saved.value.steps,name]}, {expectedRevision:saved.revision});return;}
       catch(error){if(error.code!=='conflict'||attempt===4)throw error;}
     }
@@ -125,28 +136,32 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
   async function use(id) {
     const action=await read(id);await sheet(action.source);
     return actorStep(id,'use',action.source,data=>withConditions(data,action.source,data=>{
-      const item=findActivityItem(data,action);consumeActivity(data,item,action.activity,action.options);
+      const item=itemOf(data,action);consumeActivity(data,item,action.activity,{...action.options,edition:data.rulesEdition});
       return {used:true};
     }));
   }
   async function roll(id,phase,{target,options={}}={}) {
-    if(!['attack','damage','save'].includes(phase))throw fail('activity_invalid');
+    if(!['attack','damage','save','check'].includes(phase))throw fail('activity_invalid');
     const action=await read(id);
     if(phase==='attack'&&!action.activity.attack||phase==='damage'&&!action.activity.damageKind||phase==='save'&&!action.activity.saveAbility)throw fail('activity_invalid');
     const recipient=await targetDocument(phase==='save'?target:action.source);
     await sheet(recipient);await use(id);
     const name=phase==='save'?`save.${recipient.documentKey}`:phase;
     const result=await step(id,name,async()=>{
-      const source=await sheet(action.source),sourceData=derive(copy(source.data),source),item=findActivityItem(sourceData,action);
+      const source=await sheet(action.source),sourceData=derive(copy(source.data),source),item=itemOf(sourceData,action);
+      // Cantrips grow with the caster level the stat block prints, not with a class level.
+      if(action.item)sourceData.level=action.options.casterLevel||1;
       const view=phase==='save'?await sheet(recipient):source,data=phase==='save'?derive(copy(view.data),view):sourceData;
       const settings={...action.options,...options};
       const dc=phase==='save'?activitySaveDC(action.activity,sourceData,item):null;
       return withConditions(data,recipient,data=>{
         if(phase==='save'&&automaticFailure(data,{id:`roll.save.${action.activity.saveAbility}`}))return {automaticFailure:true,dc};
-        return {expression:activityFormula(action.activity,phase,data,item,settings),
+        const plan=phase==='damage'&&(action.activity.parts||action.activity.saveParts)?damagePlan(action.activity,data,item,settings):null;
+        return {expression:plan?plan.expression:activityFormula(action.activity,phase,data,item,settings),
+          ...(plan?{plan,extra:settings.extra||[]}:{}),
           label:String(action.activity.label||t('activity')).slice(0,48),visibility:recipient.hidden?'gm':settings.visibility||'public',dc,
           ...(phase==='damage'?{source:damageSource(item,action.activity.kind)}:{}),
-          critical:phase==='damage'&&action.activity.damageKind==='damage'&&settings.critical===true&&
+          critical:plan?plan.critical:phase==='damage'&&action.activity.damageKind==='damage'&&settings.critical===true&&
             item.data?.formulaProfile?.critical!==false&&!(action.activity.kind==='feature'&&item.data?.breathWeapon)};
       });
     },async(payload,requestId)=>{
@@ -155,29 +170,76 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
       const message=await api.dice.roll(payload.expression,{label:payload.label,visibility:payload.visibility},{requestId,signal});
       const result=rollResult(message);
       return {message,total:result.total,natural:result.natural??null,expression:payload.expression,
-        critical:payload.critical===true,...(payload.source?{source:payload.source}:{}),
+        critical:payload.critical===true,...(payload.plan?{parts:damageAmounts(payload.plan,result.result,result.total),extra:payload.extra}:{}),...(payload.source?{source:payload.source}:{}),
         ...(payload.dc!==null?{dc:payload.dc,success:result.total>=payload.dc}:{})};
     });
     const messageId=result.message?.id;
     if(messageId)await updateIndex(rows=>{
       const row=rows.find(row=>indexId(row)===id),entry=!row||typeof row==='string'?summary(action):row;
-      return [{...entry,messageIds:[...new Set([...(entry.messageIds||[]),String(messageId)])].slice(-130)},...rows.filter(row=>indexId(row)!==id)];
+      return [{...entry,messageIds:[...new Set([...(entry.messageIds||[]),String(messageId)])].slice(-200)},...rows.filter(row=>indexId(row)!==id)];
     });
     return result;
   }
-  async function apply(id,target,{multiplier=1,critical=false,accepted=[]}={}) {
-    if(![0,0.5,1,2].includes(multiplier)||!Array.isArray(accepted))throw fail('activity_invalid');
+  /** The saving throw of one target, after a legendary resistance turned it around. */
+  async function outcome(id,documentKey){
+    const [saved,resisted]=await Promise.all(['save','resist'].map(name=>storage.user.get(stepKey(id,`${name}.${documentKey}`))));
+    if(!saved?.value.done)return null;
+    return {...saved.value.result,...(resisted?.value.done?{success:true}:{})};
+  }
+  async function resist(id,target){
     const action=await read(id);await sheet(action.source);
-    const rolled=await storage.user.get(stepKey(id,'damage'));
-    if(!rolled?.value.done||!action.activity.damageKind)throw fail('activity_roll_required');
-    const recipient=await targetDocument(target),amount=Math.max(0,Math.floor(rolled.value.result.total*multiplier));
+    const recipient=await targetDocument(target),saved=await outcome(id,recipient.documentKey);
+    if(!saved||saved.success)throw fail('activity_roll_required');
+    return actorStep(id,`resist.${recipient.documentKey}`,recipient,data=>{
+      const uses=legendaryUses(data,'resistance');if(uses.value<1)throw new RuleError('resource_unavailable');
+      data[uses.current]=uses.value-1;return {resisted:true,remaining:uses.value-1};
+    });
+  }
+  async function playedToken(sceneId){
+    if(!sceneId||!api.combat?.state)return null;
+    const combat=await api.combat.state({sceneId});
+    return combat.active?combat.combatants?.[combat.turn]?.token_id||null:null;
+  }
+  async function apply(id,target,{multiplier=1,saveMultiplier=1,critical=false,accepted=[],conditions=false,failed,instead=false}={}) {
+    if(![0,0.5,1,2].includes(multiplier)||![0,0.5,1,2].includes(saveMultiplier)||!Array.isArray(accepted))throw fail('activity_invalid');
+    const action=await read(id);await sheet(action.source);
+    const rolled=await storage.user.get(stepKey(id,'damage')),damaged=rolled?.value.done&&action.activity.damageKind&&!instead;
+    if(!damaged&&!conditions)throw fail('activity_roll_required');
+    const recipient=await targetDocument(target),saved=await outcome(id,recipient.documentKey),result=damaged?rolled.value.result:null;
+    const parts=result?.parts?[...scaleParts(result.parts.filter(part=>part.group==='main'),multiplier),...scaleParts(result.parts.filter(part=>part.group==='save'),saveMultiplier)]:null;
+    const amount=!damaged?0:parts?parts.reduce((sum,part)=>sum+part.amount,0):Math.max(0,Math.floor(result.total*multiplier));
+    const groups=conditions?conditionGroups(action.activity,{failed:failed??(saved?!saved.success:null),total:saved?.total??null,dc:saved?.dc??action.activity.saveDC??null,instead,extra:result?.extra||[]}):[];
+    const currentTokenId=groups.length?await playedToken(action.source.sceneId):null;
     return actorStep(id,`apply.${recipient.documentKey}`,recipient,data=>withConditions(data,recipient,data=>{
-      const kind=action.activity.damageKind;
+      const kind=action.activity.damageKind,taken=groups.length?applyConditionGroups(data,groups,{uuid,name:conditionName,itemName:action.item?.name||action.itemName||action.activity.label,
+        description:'',edition:data.rulesEdition,origin:`${action.source.tokenId||action.source.actorId}:${action.itemId}`,sourceTokenId:action.source.tokenId,sourceActorId:action.source.actorId,
+        targetTokenId:target.tokenId||null,currentTokenId}):null;
+      if(!damaged)return {applied:true,amount:0,multiplier,kind:null,documentKey:recipient.documentKey,...(taken?{conditions:taken}:{})};
       if(kind==='healing')heal(data,amount);
       else if(kind==='temporary')grantTemporaryHP(data,amount);
-      else damage(data,amount,{damageType:action.activity.damageType,critical,source:rolled.value.result.source,accepted});
-      return {applied:true,amount,multiplier,kind,documentKey:recipient.documentKey};
+      else damage(data,parts||amount,{damageType:action.activity.damageType,critical,source:result.source,accepted});
+      return {applied:true,amount,multiplier,kind,documentKey:recipient.documentKey,...(taken?{conditions:taken}:{})};
     }));
+  }
+  /** The saving throw an ongoing condition repeats, outside the action that caused it. */
+  async function repeat(target,group,{mode='normal'}={}){
+    active();const recipient=await targetDocument(target),view=await sheet(recipient),data=derive(copy(view.data),view);
+    const effect=(data.effects||[]).find(row=>row?.data?.conditionGroup===group),save=effect?.data.repeatSave;if(!save)throw fail('activity_item_missing');
+    const rolled=await withConditions(data,recipient,async data=>{
+      if(automaticFailure(data,{id:`roll.save.${save.ability}`}))return {total:null,success:false};
+      const expression=activityFormula({saveAbility:save.ability},'save',data,null,{mode});
+      const message=await api.dice.roll(expression,{label:effect.name.slice(0,48),visibility:recipient.hidden?'gm':'public'},{requestId:uuid(),signal});
+      const {total}=rollResult(message);return {total,success:total>=save.dc};
+    });
+    const currentTokenId=await playedToken(target.sceneId);
+    // The roll already happened, so a concurrent edit rereads the sheet instead of rolling again.
+    for(let attempt=0;;attempt++){
+      const latest=attempt?await sheet(recipient):view,next=derive(copy(latest.data),latest);
+      const result=resolveRepeat(next,group,rolled.success,{uuid,name:conditionName,targetTokenId:target.tokenId||null,currentTokenId});
+      if(!result.ended)return {...rolled,dc:save.dc,...result};
+      try{await api.actors.saveSheet({actorId:recipient.actorId,tokenId:recipient.tokenId||null,name:latest.name,version:latest.version,sheetVersion:latest.sheetVersion,data:next},{requestId:uuid(),signal});return {...rolled,dc:save.dc,...result};}
+      catch(error){if(error.code!=='conflict'||attempt===3)throw error;}
+    }
   }
   async function list({offset=0,limit=100}={}) {
     const ids=(await storage.user.get(indexKey))?.value||[],values=await Promise.all(ids.slice(offset,offset+Math.min(100,limit)).map(row=>storage.user.get(key(indexId(row)))));
@@ -199,5 +261,6 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     return Object.fromEntries(action.steps.map((name,index)=>[name,rows[index]?.value.done?copy(rows[index].value.result):null]));
   }
   return {prepare:args=>serial(()=>prepare(args)),read,list,history,results,
-    use:id=>serial(()=>use(id)),roll:(...args)=>serial(()=>roll(...args)),apply:(...args)=>serial(()=>apply(...args))};
+    use:id=>serial(()=>use(id)),roll:(...args)=>serial(()=>roll(...args)),apply:(...args)=>serial(()=>apply(...args)),
+    resist:(...args)=>serial(()=>resist(...args)),repeat:(...args)=>serial(()=>repeat(...args))};
 }

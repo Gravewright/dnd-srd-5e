@@ -1,6 +1,7 @@
 /** DnD initiative and forward-turn mechanics owned entirely by the browser system. */
 import {damage,heal,legendaryUses,refillLegendary,incomingDamage,effectiveAbilityScore,modifiers,modifierValue,numeric} from './rules.js';
 import {evaluateCombatFormula,formulaError} from './combat-formula.js';
+import {pendingRecharges,resetTurnUses,setRecharged,waitsForTurn} from './monster-actions.js';
 export {evaluateCombatFormula} from './combat-formula.js';
 const clone = value => structuredClone(value);
 const object = value => value && typeof value==='object' && !Array.isArray(value);
@@ -128,10 +129,11 @@ function itemModifiers(item,id) {
   });
 }
 /** Whatever a creature regains when its own turn starts. */
-const regainsAtTurn = data => {const {value,max}=legendaryUses(data,'actions');return max>0 && value<max;};
+const regainsAtTurn = data => {const {value,max}=legendaryUses(data,'actions');return max>0 && value<max || waitsForTurn(data);};
 export function startTurn(source) {
   const data = clone(source);
-  return {data,changed:refillLegendary(data,'actions')};
+  const reset = resetTurnUses(data);
+  return {data,changed:refillLegendary(data,'actions') || reset};
 }
 const periodicEvent = event => event.periodic!==false && event.phase==='start' && event.isCurrent===true;
 /** Detect candidates without consuming dice, changing clocks or evaluating conditions. */
@@ -208,6 +210,11 @@ export async function advanceCombatEffects(source,event={},options={}) {
   let {data,changed} = advanceEffectClocks(source,event);
   if (!object(data) || !periodicEvent(event)) return {data,changed};
   const turn = startTurn(data);data = turn.data;changed ||= turn.changed;
+  for (const action of pendingRecharges(data)) {
+    const total = await evaluateCombatFormula('1d6',data,{prefix:`${options.prefix || 'periodic'}:recharge:${action.id}`,
+      roll:(expression,nodeId)=>options.roll(expression,nodeId,{recharge:action.name})});
+    if (total>=action.min) {setRecharged(data,action.id,true);changed = true;}
+  }
   // Re-evaluate conditions and amounts against each preceding applied effect.
   for (const {item,id} of activeItems(data)) {
     const prefix = `${options.prefix || 'periodic'}:${id}`;

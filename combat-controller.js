@@ -330,7 +330,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
           : !event.independent && document.entry.actor_id===event.actorId;
         const result=await advanceCombatEffects(value,{...event,isCurrent,actorType:document.actorType,
           documentKey:document.documentKey,clockKeys},{prefix:`d${index}p${phaseIndex}`,
-          roll:(expression,nodeId)=>rollStep(`periodic-${index}-${phaseIndex}-${nodeId}`,expression)});
+          roll:(expression,nodeId,{recharge}={})=>rollStep(`periodic-${index}-${phaseIndex}-${nodeId}`,expression,recharge?{label:t('monsterRechargeRoll',{name:recharge})}:{})});
         value=result.data;changed ||= result.changed;
       }
       return {data:value,changed};

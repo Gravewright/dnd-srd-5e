@@ -306,8 +306,13 @@ function recoverUses(d,rest) {
     else return false;
     return true;
   };
-  for(const list of ['features','inventory','weapons','equipment','spells'])for(const item of Array.isArray(d[list])?d[list]:[])if(matchesEdition(item?.data,d.rulesEdition||'2014')&&recover(item?.data?.uses,item?.data||{}))item.data.usesSpent=Math.max(0,positive(item.data.uses.max)-positive(item.data.uses.value));
+  for(const list of ['features','inventory','weapons','equipment','spells','attacks','monsterActions'])for(const item of Array.isArray(d[list])?d[list]:[])if(matchesEdition(item?.data,d.rulesEdition||'2014')&&recover(item?.data?.uses,item?.data||{}))item.data.usesSpent=Math.max(0,positive(item.data.uses.max)-positive(item.data.uses.value));
   for(const resource of Object.values(d.resources||{}))if(resource&&typeof resource==='object')recover(resource,resource);
+  // Stat block actions: any rest recharges them, and a long rest returns daily spells and slots.
+  for(const item of [...(Array.isArray(d.attacks)?d.attacks:[]),...(Array.isArray(d.monsterActions)?d.monsterActions:[])]){
+    if(item?.data?.rechargeRoll)item.data.rechargeRoll.ready=true;
+    if(rest==='long')for(const group of item?.data?.casting?.groups||[])for(const uses of [group.uses,...(group.spells||[]).map(spell=>spell.uses)])if(uses)uses.value=positive(uses.max);
+  }
 }
 /** Evaluate only the bounded declarative resource AST; unsupported context stays manual. */
 export function evaluateNumericProfile(profile,d,{baseAbilities=false}={}){
