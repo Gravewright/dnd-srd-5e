@@ -45,11 +45,15 @@ def settings(page):
     return modal
 
 
+def reveal_packs(modal):
+    closed = modal.locator('.gw5-character-source-open[aria-expanded=false]')
+    while closed.count():
+        closed.first.click()
+
+
 def select_sources(modal, pack_ids):
-    # Sources of the edition that is not selected stay in the form, hidden.
+    reveal_packs(modal)
     for checkbox in modal.locator('[data-character-source]').all():
-        if not checkbox.is_visible():
-            continue
         checkbox.set_checked(checkbox.get_attribute('data-character-source') in pack_ids)
 
 
@@ -185,7 +189,7 @@ def main():
             expect(modal.get_by_role('heading', name=CATALOGS[language]['characterSources.title'], exact=True)).to_be_visible()
             # Mask operator source names while preserving their layout. Only
             # public SRD and this test's synthetic source remain legible.
-            masks = [row.locator('span') for row in modal.locator('.gw5-character-sources-list > label').all()
+            masks = [row.locator('span') for row in modal.locator('.gw5-character-source-packs > label').all()
                      if row.locator('input').get_attribute('data-character-source') not in [*SRD_IDS, fixture['pack']]]
             modal.screenshot(path=str(args.output / f'{language}-sources.png'), mask=masks)
             close_settings(modal)

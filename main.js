@@ -72,10 +72,11 @@ export default {
     select.value=current?.value?.edition||'2014';select.disabled=!state.is_gm;label.append(select);form.append(label);
     let sourceEditor;
     const drawSources=()=>{
-      const next=renderCharacterSources({doc:document,t,snapshot:system.characterSources.snapshot,canEdit:state.is_gm,onChange:ids=>{const visible=new Set(system.characterSources.snapshot.packs.map(pack=>pack.id));packIds=[...packIds.filter(id=>!visible.has(id)),...ids];}});
-      if(sourceEditor)sourceEditor.replaceWith(next);else form.append(next);sourceEditor=next;sourceEditor.hidden=select.value!==selectedEdition(current?.value);
+      const {packs}=system.characterSources.snapshot,shown=new Set([...packs.map(pack=>pack.id),...Object.keys(SRD_SOURCE_EDITIONS)]);
+      const next=renderCharacterSources({doc:document,t,snapshot:{packs,selectedIds:packIds.filter(id=>shown.has(id))},srdEditions:SRD_SOURCE_EDITIONS,edition:select.value,canEdit:state.is_gm,onChange:ids=>{packIds=[...packIds.filter(id=>!shown.has(id)),...ids];}});
+      if(sourceEditor)sourceEditor.replaceWith(next);else form.append(next);sourceEditor=next;
     };drawSources();
-    select.onchange=()=>{sourceEditor.hidden=select.value!==selectedEdition(current?.value);};
+    select.onchange=()=>drawSources();
     if(system.compatibility.current.state!=='absent') {
       const migration=document.createElement('button');migration.type='button';migration.className='gw5-button';migration.textContent=t('legacy.title');
       migration.onclick=()=>void openLegacyMigration(host,system);form.append(migration);
