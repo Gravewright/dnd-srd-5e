@@ -236,7 +236,32 @@ def activity(row, index, name, body, attack=False):
         result['labelKey'] = NAMED[label]
     if not attack and not label and re.search(r'\b(?:each|any|every) (?:\w+ ){0,2}(?:creature|enemy|humanoid|target)\b|\bcreatures (?:of|in|within|that)\b', body, re.I):
         result['area'] = True
-    return {**result, **row}
+    shape = template(body) if (row.get('saveAbility') or result.get('area')) and not attack and not label else None
+    return {**result, **row, **({'template': shape} if shape else {})}
+
+
+def template(body):
+    """The area an action covers, when the text prints its shape and size."""
+    text = monster_actions.flat(body)
+    match = (re.search(r'(\d+)-foot(?:-long,?| line that is) (\d+)[- ](?:foot|feet)[- ]?wide', text, re.I)
+             or re.search(r'line (?:of lightning )?that is (\d+) feet long and (\d+) feet wide', text))
+    if match:
+        return {'shape': 'line', 'size': int(match[1]), 'width': int(match[2]), 'self': True}
+    match = re.search(r'(\d+)-foot cone\b', text, re.I)
+    if match:
+        return {'shape': 'cone', 'size': int(match[1]), 'self': True}
+    match = (re.search(r'(\d+)-foot Emanation\b', text)
+             or re.search(r'(\d+)-foot[- ]radius(?= of disgusting| cloud of toxic spores extends out from| around| must make|\. The cloud spreads)', text))
+    if match:
+        return {'shape': 'emanation', 'size': int(match[1]), 'self': True}
+    match = re.search(r'(\d+)-foot-radius, \d+-foot-(?:high|tall) cylinder', text, re.I)
+    if match:
+        return {'shape': 'cylinder', 'size': int(match[1])}
+    match = re.search(r'(\d+)-foot-radius Sphere\b', text) or re.search(r'creature within (\d+) feet of (?:the flash|that point)\b', text)
+    if match:
+        return {'shape': 'sphere', 'size': int(match[1])}
+    match = re.search(r'\b(?:each|any|every)\b(?! of which)[^.]*? within (\d+) feet of (?!that|its)', text, re.I)
+    return {'shape': 'emanation', 'size': int(match[1]), 'self': True} if match else None
 
 
 def references(value, rows, own):
