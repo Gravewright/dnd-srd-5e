@@ -600,7 +600,7 @@
 /* Save feedback is quiet and follows the same state in every tab. */
 :is(.gw5-sheet,.gw5-modal) .gw5-save-status{display:inline-flex;align-items:center;gap:var(--space-1);color:#9fae9a;font:12px/1.4 system-ui,sans-serif;}
 :is(.gw5-sheet,.gw5-modal) .gw5-save-status::before{content:'';width:5px;height:5px;flex:0 0 5px;border-radius:var(--radius-circle);background:#8c9b85;}
-:is(.gw5-sheet,.gw5-modal) .gw5-save-status[data-state=saved]::before{background:#7fba8f;}
+:is(.gw5-sheet,.gw5-modal) .gw5-save-status[data-state=saved]{visibility:hidden;}
 :is(.gw5-sheet,.gw5-modal) .gw5-save-status[data-state=waiting]::before,:is(.gw5-sheet,.gw5-modal) .gw5-save-status[data-state=saving]::before{background:#c8aa65;}
 :is(.gw5-sheet,.gw5-modal) .gw5-save-status[data-state=error]{color:#eab1a1;}
 :is(.gw5-sheet,.gw5-modal) .gw5-save-status[data-state=error]::before{background:#dc917d;}

@@ -371,7 +371,6 @@
   "no": "No",
   "autosaveWaiting": "Cambios sin guardar…",
   "autosaveSaving": "Guardando…",
-  "autosaveSaved": "Guardado automáticamente",
   "autosaveError": "No se pudieron guardar los cambios",
   "readOnly": "Sólo lectura",
   "done": "Listo",

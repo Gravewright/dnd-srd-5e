@@ -53,7 +53,6 @@
   "no": "No",
   "autosaveWaiting": "Unsaved changes…",
   "autosaveSaving": "Saving…",
-  "autosaveSaved": "Saved automatically",
   "autosaveError": "Could not save changes",
   "readOnly": "Read only",
   "done": "Done",
