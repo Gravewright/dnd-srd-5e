@@ -1,6 +1,6 @@
 import {matchesEdition} from './edition.js';
 /** Package-owned activities. Authored descriptions never determine mechanics. */
-import {ABILITIES,CONDITIONS,DAMAGE_TYPES,RuleError,SKILLS,consumeItem,criticalFormula,spellCast,spellRollKind,spellSaveDC,rollFormula} from './rules.js';
+import {tracksUses,ABILITIES,CONDITIONS,DAMAGE_TYPES,RuleError,SKILLS,consumeItem,criticalFormula,spellCast,spellRollKind,spellSaveDC,rollFormula} from './rules.js';
 import {chosenDamage,spendAction,spendCasting} from './monster-actions.js';
 
 export const ACTIVITY_COLLECTIONS=['weapons','attacks','spells','features','inventory','equipment','monsterActions'];
@@ -76,7 +76,7 @@ export function deriveActivities(item,{collection}={}) {
     attack:kind==='weapon'||/^attack_(melee|ranged)$/.test(data.resolution||''),saveAbility:save,
     damageKind:hasRoll&&rollKind!=='manual'?rollKind:null,damageType:DAMAGE_TYPES.includes(data.damage_type)?data.damage_type:'',
     onSave:['half','none','full'].includes(data.onSave)?data.onSave:'manual',
-    cost:{kind:kind==='spell'?'spell':data.uses&&typeof data.uses==='object'&&Number(data.uses.max)>0?'uses':item?.type==='consumable'?'quantity':'none',amount:1},derived:true}];
+    cost:{kind:kind==='spell'?'spell':tracksUses(item)?'uses':item?.type==='consumable'?'quantity':'none',amount:1},derived:true}];
 }
 
 const openType=type=>OPEN_TYPES.includes(type);

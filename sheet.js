@@ -1,10 +1,11 @@
 import {selectedEdition,matchesEdition,requireEdition} from './edition.js';
-import {ABILITIES,SKILLS,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,heal,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,weaponBonuses,spellRollKind,hitDicePools,automaticFailure,legendaryUses} from './rules.js';
+import {ABILITIES,SKILLS,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,heal,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,weaponBonuses,spellRollKind,hitDicePools,automaticFailure,legendaryUses,damageTraits} from './rules.js';
 import {rollResult,rollOutcome,heroicDice,heroicReroll} from './automation.js';
 import {createAutomationUI} from './automation-ui.js';
 import {openEffectPresets} from './effect-presets-ui.js';
 import {icon} from './icons.js';
 import {createTabs,sortItemEntries} from './tabs.js';
+import {createCharacterSheet,characterTab} from './character-sheet.js';
 import {itemEditor} from './item-editor.js';
 import {acceptsItemDrop,droppedItem,itemDestination,ownedItem,requiresAdvancement} from './item-drop.js';
 import {renderMonster} from './monster.js';
@@ -13,7 +14,7 @@ import {removeAdvancement,syncAdvancementLevel} from './advancement.js';
 import {createSheetRefresh} from './sheet-updates.js';
 import {isCharacterFieldEditable,canRemoveCharacterItem} from './character-policy.js';
 import {rechargeToggle} from './monster-actions-ui.js';
-import {openCharacterBuilder,openLevelUp,canCreateCharacter} from './character-builder-ui.js';
+import {openCharacterBuilder,openLevelUp} from './character-builder-ui.js';
 
 const SIZE_KEYS={tiny:'sizeTiny',small:'sizeSmall',medium:'sizeMedium',large:'sizeLarge',huge:'sizeHuge',gargantuan:'sizeGargantuan'};
 const ABILITY_LABELS={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
@@ -61,7 +62,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   const itemState={tab:'description'};let editionAvailable=true;
   let dropQueue=Promise.resolve(),actionSource,actionEvent,builderBusy=false;
   const modalWindows=new Set();
-  const work=new Set(),rollWindows=new Map(),pendingResolutions=new Set(),heroicControls=new Set(),advancementWindows=new Set();let heroicBusy=false;
+  let player;const work=new Set(),rollWindows=new Map(),pendingResolutions=new Set(),heroicControls=new Set(),advancementWindows=new Set();let heroicBusy=false;
   const registerAdvancement=window=>{notice.hidden=true;advancementWindows.add(window);window.addEventListener('close',()=>advancementWindows.delete(window),{once:true});};
   root.replaceChildren(shell);shell.onsubmit=event=>event.preventDefault();
   const indicators=new Set();let retry,conflicted=false;
@@ -142,14 +143,14 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     },{once:true});
     return modal;
   }
+  // Every control runs with a current edition, one action at a time, inside the save queue's work list.
+  async function perform(node,event,run,disabled=false){
+    if(node)node.disabled=true;
+    try{let result;const prior=actionSource,priorEvent=actionEvent;try{await refreshEdition();if(!editionAvailable)return;actionSource=node||doc.activeElement;actionEvent=event;result=run(event);}finally{actionSource=prior;actionEvent=priorEvent;}if(result?.then){work.add(result);try{await result;}finally{work.delete(result);}}}
+    catch(e){error(e);}finally{if(node?.isConnected)node.disabled=disabled||heroicControls.has(node)&&(heroicBusy||!draft.inspiration||node.dataset.gw5RollLocked==='true');}
+  }
   function button(label,run,disabled=false) {
-    const b=element(doc,'button','gw5-button',label);b.type='button';b.disabled=disabled;
-    b.onclick=async event=>{
-      b.disabled=true;
-      try{let result;const prior=actionSource,priorEvent=actionEvent;try{await refreshEdition();if(!editionAvailable)return;actionSource=b;actionEvent=event;result=run();}finally{actionSource=prior;actionEvent=priorEvent;}if(result?.then){work.add(result);try{await result;}finally{work.delete(result);}}}
-      catch(e){error(e);}finally{if(b.isConnected)b.disabled=disabled||heroicControls.has(b)&&(heroicBusy||!draft.inspiration||b.dataset.gw5RollLocked==='true');}
-    };
-    return b;
+    const b=element(doc,'button','gw5-button',label);b.type='button';b.disabled=disabled;b.onclick=event=>perform(b,event,run,disabled);return b;
   }
   function iconButton(label,glyph,run,disabled=false){
     const b=button(label,run,disabled);b.classList.add('gw5-icon-button');b.replaceChildren(icon(doc,glyph));b.setAttribute('aria-label',label);b.title=label;return b;
@@ -490,21 +491,12 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     if(view.portraitUrl||view.tokenUrl){const image=element(doc,'img','gw5-portrait');image.src=view.portraitUrl||view.tokenUrl;image.alt='';image.style.objectPosition=portraitPosition();h.append(image);h.classList.add('gw5-header--portrait');}
     const identity=element(doc,'div','gw5-identity'),nameField=field({type:'textField',path:'core.name',labelKey:'name'});nameField.classList.add('gw5-name');identity.append(nameField);
     const details=element(doc,'div','gw5-identity-line');
-    const parts=type==='monster'?[sizeLabel(draft.size),draft.type,draft.alignment,draft.cr?`${t('cr')} ${draft.cr}`:'']:[draft.class,`${t('level')} ${draft.level}`,draft.race,draft.background];
+    const parts=[sizeLabel(draft.size),draft.type,draft.alignment,draft.cr?`${t('cr')} ${draft.cr}`:''];
     for(const part of parts.filter(value=>typeof value==='string'&&value.trim()))details.append(element(doc,'span','',part));
     identity.append(details);
-    if(compendiumOnly){
-      const actions=element(doc,'div','gw5-character-actions');
-      const create=button(t('character.new'),()=>{void runCharacterBuilder('create').catch(error);},!view.canEdit||!canCreateCharacter(draft));
-      create.dataset.gw5CharacterAction='create';if(!canCreateCharacter(draft))create.title=t('character.existingHelp');
-      const levelUp=button(t('character.levelUp'),()=>{void runCharacterBuilder('level').catch(error);},!view.canEdit||canCreateCharacter(draft)||numeric(draft.level)>=20);
-      levelUp.dataset.gw5CharacterAction='level';actions.append(create,levelUp);identity.append(actions);
-    }
-    const personality=get(draft,'sheet.traits.personality','');
-    if(typeof personality==='string'&&personality.trim())identity.append(element(doc,'p','gw5-header-quote',personality.split('\n')[0].slice(0,140)));
     const editIdentity=iconButton(t('editIdentity'),'pencil',()=>{
       const modal=managedModal(t('editIdentity')),body=element(doc,'div','gw5-modal-body');modal.append(body);
-      for(const [path,label,kind] of type==='monster'?[['sheet.size','size','selectField'],['sheet.type','creatureType','textField'],['sheet.alignment','alignment','textField'],['sheet.cr','cr','textField'],['sheet.prof','proficiency','numberField']]:[['sheet.class','class','textField'],['sheet.level','level','numberField'],['sheet.race',edition==='2024'?'species':'race','textField'],['sheet.background','background','textField'],['sheet.alignment','alignment','textField'],['sheet.traits.personality','personality','textArea']])body.append(field({path,labelKey:label,type:kind,...(path==='sheet.size'?{options:Object.entries(SIZE_KEYS).map(([value,labelKey])=>({value,labelKey}))}:{})}));
+      for(const [path,label,kind] of [['sheet.size','size','selectField'],['sheet.type','creatureType','textField'],['sheet.alignment','alignment','textField'],['sheet.cr','cr','textField'],['sheet.prof','proficiency','numberField']])body.append(field({path,labelKey:label,type:kind,...(path==='sheet.size'?{options:Object.entries(SIZE_KEYS).map(([value,labelKey])=>({value,labelKey}))}:{})}));
       const settings=button(t('settings'),openRules);settings.prepend(icon(doc,'settings'));settings.dataset.gw5Options='rules';
       body.append(settings,saveIndicator(),button(t('done'),async()=>{await flush();modal.close();}));modal.addEventListener('close',()=>render(),{once:true});
     },!view.canEdit);editIdentity.classList.add('gw5-identity-edit');h.append(identity,editIdentity);return h;
@@ -518,22 +510,6 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     body.append(speed);
     automation.settings(body);
     body.append(saveIndicator(),button(t('done'),async()=>{await flush();modal.close();}));modal.addEventListener('close',()=>render(),{once:true});
-  }
-  function slotSummary(){
-    const box=element(doc,'div','gw5-slots-summary');box.append(element(doc,'span','gw5-slots-title',t('dnd5e.ui.espacos.de.magia')));
-    let visible=0;
-    for(let level=1;level<=9;level++){
-      const value=numeric(get(draft,`sheet.slots.l${level}.value`,0)),max=Math.max(0,Math.trunc(numeric(get(draft,`sheet.slots.l${level}.max`,0))));if(!max)continue;
-      visible++;const row=element(doc,'div','gw5-slot-line');row.append(element(doc,'span','',`${t('level')} ${level}`));
-      const pips=element(doc,'div','gw5-slot-pips');pips.setAttribute('role','group');pips.setAttribute('aria-label',`${t('dnd5e.ui.espacos.de.magia')} · ${t('level')} ${level}`);
-      for(let index=0;index<Math.min(max,10);index++){
-        const target=index<value?index:index+1,b=button('',()=>{changed(`sheet.slots.l${level}.value`,target);render();},!view.canEdit);
-        b.setAttribute('aria-label',t('setSlots',{level,count:target}));b.setAttribute('aria-pressed',String(index<value));pips.append(b);
-      }
-      row.append(pips,element(doc,'span','gw5-slot-count',`${value} / ${max}`));box.append(row);
-    }
-    if(!visible)box.append(element(doc,'p','gw5-empty',t('noSlots')));
-    box.append(button(t('manageSpells'),async()=>{await flush();tab='spells';render();}));return box;
   }
   function tokenOptions() {
     const details=element(doc,'details','gw5-section gw5-token-options');details.append(element(doc,'summary','',t('tokenOptions')));
@@ -576,9 +552,21 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     box.append(button(t('portraitReset'),()=>{changed('sheet.portraitFocus.x',50);changed('sheet.portraitFocus.y',0);for(const [index,[input,value]] of sliders.entries()){input.value=String(portraitFocus()[index]);value.textContent=`${input.value}%`;}image.style.objectPosition=portraitPosition();},!view.canEdit));
     return box;
   }
+  function openToken(){const modal=managedModal(t('tokenOptions')),body=element(doc,'div','gw5-modal-body');modal.append(body);const options=tokenOptions();options.open=true;body.append(options,saveIndicator());}
+  const openPresets=async()=>{await flush();await openEffectPresets({api,doc,signal,system,source:{actorId:context.actorId,tokenId:context.tokenId},openModal:managedModal});};
+  async function openRest(kind){
+    const source=actionSource;await refreshEdition();if(!editionAvailable)return;await flush();
+    const prior=actionSource;try{actionSource=source;automation.rest(kind);}finally{actionSource=prior;}
+  }
+  /** Saving is silent. Only waiting, saving and failures take space on the player sheet. */
+  function saveStatus(){
+    const box=element(doc,'span','gw5-save-line');for(const indicator of indicators)if(!indicator.isConnected)indicators.delete(indicator);
+    retry=button(t('retrySave'),flush,!view.canEdit);retry.classList.add('gw5-save-retry');box.append(saveIndicator(),retry);return box;
+  }
   function render() {
     if(!editionAvailable)return;
     if(signal.aborted)return;
+    if(player){player.render(notice);status();return;}
     shell.replaceChildren();shell.append(notice);
     if(!isItem)shell.append(header());
     if(layout.body.tabs){
@@ -588,38 +576,17 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       if(!isItem){
         const actions=element(doc,'div','gw5-nav-actions');
         const token=button(t('token'),()=>{});token.prepend(icon(doc,'token'));token.dataset.gw5Options='token';
-        token.onclick=()=>{const modal=managedModal(t('tokenOptions')),body=element(doc,'div','gw5-modal-body');modal.append(body);const options=tokenOptions();options.open=true;body.append(options,saveIndicator());};
-        actions.append(token,button(t('effectPresets.title'),async()=>{await flush();await openEffectPresets({api,doc,signal,system,source:{actorId:context.actorId,tokenId:context.tokenId},openModal:managedModal});},!view.canEdit));
+        token.onclick=openToken;
+        actions.append(token,button(t('effectPresets.title'),openPresets,!view.canEdit));
         for(const kind of ['short','long']){
-          const rest=button(t(kind==='short'?'shortRest':'longRest'),async()=>{
-            await refreshEdition();if(!editionAvailable)return;await flush();
-            const prior=actionSource;try{actionSource=rest;automation.rest(kind);}finally{actionSource=prior;}
-          },!view.canEdit);
+          const rest=button(t(kind==='short'?'shortRest':'longRest'),()=>openRest(kind),!view.canEdit);
           rest.prepend(icon(doc,kind==='short'?'sun':'moon'));rest.classList.add('gw5-rest-action');rest.dataset.gw5Rest=kind;actions.append(rest);
         }
         navline.append(actions);
       }
       shell.append(navline);const content=element(doc,'div','gw5-body');content.dataset.gw5Panel=tab;
       const entries=layout.body.tabs.find(x=>x.id===tab).children;
-      if(tab==='main' && type==='character'){
-        const skills=node(entries.find(n=>n.variant==='skills'));
-        const tableHead=element(doc,'div','gw5-skill-head');tableHead.append(element(doc,'span','gw5-skill-head-name',t('skill')),element(doc,'span','gw5-skill-head-ability',t('ability')),element(doc,'span','gw5-skill-head-bonus',t('bonus')));skills.querySelector('h3').after(tableHead);const flourish=icon(doc,'leaf');flourish.classList.add('gw5-skills-flourish');skills.append(flourish);content.append(skills);
-        const play=element(doc,'div','gw5-play');play.append(node(entries.find(n=>n.variant==='abilities')));
-        const combat=element(doc,'section','gw5-section gw5-combat'),combatContent=element(doc,'div','gw5-combat-content'),stats=element(doc,'div','gw5-combat-stats');
-        combat.append(element(doc,'h3','',t('combatResources')));
-        for(const n of [{type:'combatStat',valuePath:'sheet.ac',labelKey:'armorClass'},{type:'combatStat',valuePath:'sheet.init',labelKey:'initiative',interaction:{action:'roll.initiative'}},{type:'combatStat',valuePath:'sheet.speed',labelKey:'movement'},{type:'combatStat',valuePath:'sheet.prof',labelKey:'proficiencyShort'}])stats.append(node(n));
-        combatContent.append(stats);combat.append(combatContent);play.append(combat);
-        const middle=element(doc,'div','gw5-middle'),health=element(doc,'section','gw5-section gw5-health');health.append(element(doc,'h3','',t('dnd5e.ui.pontos.de.vida')),resource({valuePath:'sheet.hp.value',maxPath:'sheet.hp.max',labelKey:'dnd5e.ui.pontos.de.vida'}));
-        const magic=element(doc,'section','gw5-section gw5-magic');magic.append(element(doc,'h3','',t('dnd5e.ui.magias')));
-        const magicContent=element(doc,'div','gw5-magic-content'),summary=element(doc,'div','gw5-magic-stats');
-        summary.append(node({type:'combatStat',valuePath:'sheet.spell.dc',labelKey:'dnd5e.ui.cd.de.magia'}),node({type:'combatStat',valuePath:'sheet.spell.attack',labelKey:'spellAttack',interaction:{action:'roll.spell_attack'}}));
-        magicContent.append(summary,slotSummary());magic.append(magicContent);middle.append(health,magic);play.append(middle);
-        play.append(node(entries.find(n=>n.variant==='attacks')));
-        const bottom=element(doc,'div','gw5-bottom');bottom.append(node(entries.find(n=>n.variant==='traits')));
-        const notes=element(doc,'section','gw5-section gw5-quick-notes');notes.append(element(doc,'h3','',t('quickNotes')),field({type:'textArea',path:'sheet.notes',labelKey:'quickNotes'}));bottom.append(notes);play.append(bottom);
-        const additional=element(doc,'details','gw5-additional');additional.append(element(doc,'summary','',t('moreResources')));
-        for(const variant of ['vitals','equipment'])additional.append(node(entries.find(n=>n.variant===variant)));play.append(additional);content.append(play);
-      }else if(tab==='main'&&type==='monster'){content.classList.add('gw5-monster-body');content.append(renderMonster({doc,t,node,field,button,iconButton,resource,layout,sortSkills:entries=>sortSkillEntries(entries,t,api.i18n.locale),draft:()=>draft,view:()=>view,edition:()=>edition,roll,changed,flush,openModal:managedModal,saveIndicator,onUpdate:render,sizeLabel,runAction,addFromCompendium:context.role==='gm'?addCompendiumActions:null}));}
+      if(tab==='main'&&type==='monster'){content.classList.add('gw5-monster-body');content.append(renderMonster({doc,t,node,field,button,iconButton,resource,layout,sortSkills:entries=>sortSkillEntries(entries,t,api.i18n.locale),draft:()=>draft,view:()=>view,edition:()=>edition,roll,changed,flush,openModal:managedModal,saveIndicator,onUpdate:render,sizeLabel,runAction,addFromCompendium:context.role==='gm'?addCompendiumActions:null}));}
       else content.append(...renderTab(tab,entries));
       shell.append(content);
     }else {draft.rulesEdition??=edition;shell.append(itemEditor({doc,t,canEdit:view.canEdit,locale:api.i18n.locale,layout,type,field,button,modifiers,resource,changed,data:()=>draft,name:()=>name,edition:()=>edition,state:itemState}));}
@@ -687,6 +654,13 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     }catch(cause){actionError(cause);}
   }
   const renderTab=createTabs({doc,t,field,node,button,iconButton,signal,api,context,compendiumOnly,roll,useActivity,repeatSave,cast:automation.cast,editEmbedded,flush,changed,error,dropError,removeEntry,advanceClass,advancementParent,openModal:managedModal,layout,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,edition:()=>edition});
+  if(type==='character'&&!isItem){
+    player=createCharacterSheet({doc,t,api,context,root:shell,signal,storage,field,button,roll,changed,flush,render,dropError,repeatSave,openPresets,openToken,openRules,saveStatus,portraitPosition,removeEntry,useActivity,damageTraits,
+      act:perform,openModal:managedModal,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,name:()=>name,edition:()=>edition,rest:openRest,build:mode=>{void runCharacterBuilder(mode).catch(error);},
+      hitDice:automation.hitDiceSettings,damageControls:parent=>automation.damageControls(parent),hold:()=>{editing++;let held=true;return()=>{if(held){held=false;editing--;void updates?.resume();}};},
+      mutate:change=>{if(!view.canEdit)return;change(draft);draft=derive(draft,type,schema,edition);mark();render();}});
+    await player.ready;if(signal.aborted)return;
+  }
   if(!isItem){
     const destination=item=>itemDestination(layout,item,{edition,role:context.role,canEdit:view.canEdit});
     const surface=root.closest('.gw-window')||root;
@@ -727,7 +701,8 @@ export async function mountSheet(block, system, isItem=false, initialView) {
           draft=derive(plan.data,type,schema,edition);mark();const parent=draft.advancementLedger?.parents?.[plan.parentId];entry=['features','spells','weapons','inventory','equipment','effects'].flatMap(key=>draft[key]||[]).find(entry=>entry.id===parent?.owned?.[0]);
           if(plan.warnings?.length){notice.textContent=t('advancementManualNotice');notice.hidden=false;}
         }else {entry=ownedItem(item,draft);changed(target.path,[...get(draft,target.path,[]),entry],{internal:true});}
-        tab=target.tab;renderTab.revealItem?.(target.path);render();
+        if(player){player.tab=characterTab(target.path);player.reveal(target.path);}else{tab=target.tab;renderTab.revealItem?.(target.path);}
+        render();
         const row=entry&&shell.querySelector(`[data-entry-id="${entry.id}"]`);
         row?.classList.add('gw5-item--added');row?.scrollIntoView({block:'nearest'});
         setTimeout(()=>row?.classList.remove('gw5-item--added'),1600);

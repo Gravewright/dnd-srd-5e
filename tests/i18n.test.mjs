@@ -110,7 +110,7 @@ test('real system activation registers translations for mounts and reopening, th
     api:{i18n,events:{on:name=>{eventNames.push(name);return ()=>{};}}},
   });
   t.after(()=>system.stop());
-  assert.deepEqual(stylePaths,['styles.css','monster.css','tracker.css']);
+  assert.deepEqual(stylePaths,['styles.css','monster.css','character.css','tracker.css']);
   assert.deepEqual(eventNames,['compendiums.changed']);
   system.register({register:(domain,options)=>registrations.push([domain,options.mode,typeof options.mount])});
   assert.deepEqual(registrations,[['actor.sheet','replace','function'],['item.sheet','replace','function'],

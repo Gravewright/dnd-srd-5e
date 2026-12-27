@@ -353,7 +353,7 @@ def ghoul(table, output):
         return [line]
     gm.evaluate('id=>window.gravewrightActors.open(id)', table.actors['Borin'])
     hero = gm.locator('.actor-directory__sheet .gw5-sheet').last
-    hero.locator('.gw5-tabs button').filter(has_text='Effects').click()
+    hero.locator('[data-gw5-tab=effects]').click()
     again = hero.get_by_role('button', name=re.compile('Repeat save'))
     expect(again).to_be_visible(timeout=15000)
     hero.screenshot(path=str(output / f'repeat-save-{table.edition}.png'))
@@ -430,7 +430,7 @@ def masked(table, player, output):
     player.evaluate('id=>window.gravewrightActors.open(id)', table.actors['Aria'])
     sheet = player.locator('.actor-directory__sheet .gw5-sheet').last
     expect(sheet).to_be_visible(timeout=20000)
-    sheet.locator('.gw5-weapon-row').filter(has_text='Blade').get_by_role('button', name='Use', exact=True).click()
+    sheet.locator('.gw5-line-name').filter(has_text='Blade').click()
     window = player.locator('.gw5-activity-modal').last
     window.get_by_role('button', name='Use', exact=True).click()
     expect(window.locator('.gw5-activity-target').first).to_be_visible(timeout=20000)

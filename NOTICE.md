@@ -14,6 +14,10 @@ Original schemas, layouts, mappings, rule descriptions, translations and small s
 
 The nocturnal sheet's decorative banner was originally created with AI assistance for Gravewright. Its SVG interface symbols and ornamental CSS frames are original. No Wizards of the Coast or other third-party artwork is included.
 
+## Fonts
+
+The sheets use Cinzel, copyright 2020 The Cinzel Project Authors, and Source Serif 4, copyright 2014 The Source Serif 4 Project Authors. Both are distributed unmodified under the SIL Open Font License 1.1, included in [assets/fonts/Cinzel-OFL.txt](assets/fonts/Cinzel-OFL.txt) and [assets/fonts/SourceSerif4-OFL.txt](assets/fonts/SourceSerif4-OFL.txt).
+
 ## Content scope
 
 Structured item and monster representations are adapted from public YAML data,

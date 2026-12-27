@@ -36,7 +36,7 @@ with sync_playwright() as p:
     sheet=page.locator('.actor-directory__sheet .gw5-sheet');expect(sheet).to_be_visible(timeout=30000)
     initial=page.evaluate('async id=>await window.gravewright.actors.sheet(id)',seed['actor'])
     requests.clear()
-    sheet.get_by_role('button',name='Strength',exact=True).click()
+    sheet.locator('[data-gw5-key=check-str]').click()
     roll=page.locator('.gw5-roll-modal');expect(roll).to_be_visible()
     expect(roll.locator('.gw5-roll-modes button')).to_have_count(3)
     expect(roll.locator('.gw5-roll-formula')).to_contain_text('1d20')
@@ -47,6 +47,7 @@ with sync_playwright() as p:
     assert initial['sheetVersion']==after['sheetVersion'],'A stateless ability roll wrote the sheet'
     assert not [r for r in requests if r.get('domain')=='actors' and r.get('method') in ('saveSheet','sheet.save')]
     # Sheet access to ready effects uses current host permissions.
+    sheet.locator('[data-gw5-tab=effects]').click()
     sheet.get_by_role('button',name='Effects and conditions',exact=True).click()
     effects=page.locator('.gw5-effect-presets-modal');expect(effects).to_be_visible()
     expect(effects.locator('[data-gw5-preset-condition=poisoned]')).to_be_enabled(timeout=15000)
@@ -72,8 +73,8 @@ with sync_playwright() as p:
     after_drop=page.evaluate('async id=>await window.gravewright.actors.sheet(id)',seed['actor'])
     assert after_drop['sheetVersion']==before_drop['sheetVersion'] and after_drop['data']==before_drop['data']
     # Activity survives closing its originating sheet and a browser reload.
-    sheet.get_by_role('button',name='Overview',exact=True).click()
-    sheet.locator('[data-entry-id=session-sword]').get_by_role('button',name='Use',exact=True).click()
+    sheet.locator('[data-gw5-tab=main]').click()
+    sheet.locator('[data-entry-id=session-sword] .gw5-line-name').click()
     activity=page.locator('.gw5-activity-modal');expect(activity).to_be_visible()
     activity.get_by_role('button',name='Use',exact=True).click()
     expect(activity.get_by_role('button',name='Attack',exact=True)).to_be_enabled(timeout=20000)

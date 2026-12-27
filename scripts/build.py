@@ -10,7 +10,7 @@ from validate_locales import load_locales
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = {'assets', 'compendiums', 'content', 'layouts', 'locales', 'mappings', 'rules', 'schemas', 'docs'}
-SUFFIXES = {'.js', '.json', '.css', '.md', '.txt', '.webp', '.svg'}
+SUFFIXES = {'.js', '.json', '.css', '.md', '.txt', '.webp', '.svg', '.woff2'}
 ROOT_DATA = {'manifest.json', 'system.json', 'LICENSE.md', 'NOTICE.md', 'README.md',
              'README.pt-BR.md', 'CONTENT_POLICY.md', 'AUTOMATION.md'}
 EXCLUDED = {'.git', 'dist', 'tests', 'scripts', 'server', 'node_modules', '__pycache__', '.venv'}

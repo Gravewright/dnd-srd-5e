@@ -36,6 +36,8 @@ export const mod = score => Math.floor((numeric(score,10)-10)/2);
 export const signed = value => `${numeric(value) >= 0 ? '+' : ''}${numeric(value)}`;
 const integer=(value,fallback=0)=>Math.trunc(numeric(value,fallback));
 const positive=value=>Math.max(0,integer(value));
+/** A potion or torch holds one use: the stack is what runs out, not a counter. */
+export const tracksUses=item=>!!item?.data?.uses&&typeof item.data.uses==='object'&&numeric(item.data.uses.max)>(item.type==='consumable'?1:0);
 export const itemAttunementActive=item=>item?.data?.requiresAttunement!==true||item?.attuned===true;
 export function activeTraitItems(d,includeOrigins=false){
   const originTypes=new Set(['race','background','class']);
@@ -205,6 +207,11 @@ export function armorState(d,edition=d.rulesEdition||'2014') {
   return {ac,armor,shield,multipleArmor:suits.length>1,multipleShields:shields.length>1,
     untrained:!!(armor&&!trained(armor)||edition==='2014'&&shield&&!trained(shield)),
     stealthDisadvantage:!!armor?.data?.stealth_disadvantage,speedPenalty:armor&&data.armor_type==='heavy'&&!traits.ignoreHeavyArmorSpeedPenalty&&numeric(data.str_req)>effectiveAbilityScore(d,'str')?10:0};
+}
+/** Conditional AC templates that currently apply, one row per source. */
+export function conditionalArmorChanges(d){
+  return templateChanges(d).filter(change=>change.target==='ac'&&change.operation==='add'&&change.template.requirements&&Object.keys(change.template.requirements).length)
+    .map(change=>({value:changeValue(change,d)||0,name:change.template.name||''}));
 }
 function maximumHP(d,edition) {
   ensureBars(d);const factor=edition==='2014'&&d.exhaustion>=4?0.5:1;

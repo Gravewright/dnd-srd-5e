@@ -83,6 +83,7 @@ def main():
             window = page.locator(f'.actor-directory__sheet[data-actor-id="{fixture["actor"]}"]')
             sheet = window.locator('.gw5-sheet')
             expect(sheet).to_be_visible()
+            sheet.locator('[data-gw5-tab=effects]').click()
             sheet.get_by_role('button', name=labels['effectPresets.title'], exact=True).click()
             effects = page.locator('.gw5-effect-presets-modal')
             expect(effects.locator('[data-gw5-preset-condition=poisoned]')).to_be_enabled()
