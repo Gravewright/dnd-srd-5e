@@ -16,11 +16,13 @@ class Element {
   get textContent(){return this._text+this.children.map(child=>child.textContent).join('');}
   set textContent(value){this._text=String(value);this.children=[];}
   get isConnected(){return this.tagName==='root'||!!this.parentElement?.isConnected;}
-  append(...children){for(const child of children){child.parentElement=this;this.children.push(child);}}
+  append(...children){for(const child of children){child.remove();child.parentElement=this;this.children.push(child);}}
+  insertBefore(child,before){child.remove();child.parentElement=this;this.children.splice(before?this.children.indexOf(before):this.children.length,0,child);return child;}
   replaceChildren(...children){for(const child of this.children)child.parentElement=null;this.children=[];this._text='';this.append(...children);}
   setAttribute(name,value){this.attributes[name]=String(value);}
   getAttribute(name){return this.attributes[name]??null;}
   addEventListener(){}
+  contains(node){return node===this||this.children.some(child=>child.contains(node));}
   getClientRects(){return this.isConnected?[{}]:[];}
   remove(){if(this.parentElement){this.parentElement.children=this.parentElement.children.filter(child=>child!==this);this.parentElement=null;}}
 }
@@ -97,6 +99,35 @@ test('authorized events reuse projected state and identical renders preserve con
     panel.emit('combat.changed',{sceneId:'another-scene',state:{...structuredClone(value.native),sceneId:'another-scene'}});
     for(let index=0;index<5;index++)await new Promise(setImmediate);
     assert.deepEqual(panel.reads,before,'A different scene cannot refresh this tracker.');
+  } finally {panel.dispose();}
+});
+
+test('a turn replaces only the combatants it changes and keeps every other control',async()=>{
+  const entries=['linked','enemy','snapshot'].map((id,index)=>({id,actor_id:id==='enemy'?'monster':'hero',token_id:id,name:id,initiative:20-index,is_current:index===0}));
+  const value=fixture({entries}),panel=await mount(value);
+  const row=id=>nodes(panel.root).find(node=>node.dataset.gw5CombatantId===id),part=name=>nodes(panel.root).find(node=>node.className.split(' ').includes(name));
+  try {
+    const kept={next:panel.find('turn/next'),list:part('gw-combat-list'),snapshot:row('snapshot')},first=row('linked');
+    value.hooks.beforeNative=()=>{for(const [index,entry]of value.native.combatants.entries())entry.is_current=index===1;};
+    panel.click('turn/next');
+    assert.equal(panel.find('turn/next'),kept.next);assert.equal(kept.next.disabled,true,'Controls stay in place and wait.');
+    await until(()=>!panel.busy());
+    assert.equal(kept.next.disabled,false);assert.equal(part('gw-combat-list'),kept.list);assert.equal(row('snapshot'),kept.snapshot);
+    assert.notEqual(row('linked'),first);assert.ok(row('enemy').className.includes('is-current'));
+  } finally {panel.dispose();}
+});
+
+test('the toolbar offers what applies to the encounter, with turns between rounds',async()=>{
+  const value=fixture();value.native.active=false;const panel=await mount(value);
+  const main=()=>nodes(panel.root).find(node=>node.className==='gw-combat-toolbar').children.map(node=>node.dataset.gw5CombatAction);
+  try {
+    assert.deepEqual(main(),['start']);
+    panel.click('start');await until(()=>!panel.busy());
+    assert.deepEqual(main(),['round/previous','turn/previous','turn/next','round/next','pause','end']);
+    panel.click('pause');await until(()=>!panel.busy());
+    assert.deepEqual(main().slice(-2),['resume','end']);assert.equal(panel.find('turn/next').disabled,true);
+    panel.click('end');await until(()=>!panel.busy());assert.deepEqual(main(),['start']);
+    for(const action of ['initiative/roll-all','initiative/roll-npcs','initiative/roll-missing','combatants/add','initiative/configure'])assert.ok(panel.find(action),action);
   } finally {panel.dispose();}
 });
 

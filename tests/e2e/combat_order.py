@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
+from waiting import keep_entry_closed
 from review_server import MODULE, available_port, configure_environment, create_fixture, default_archive
 from combat import initiative_facts
 
@@ -235,6 +236,7 @@ def smoke(seed, output, executable):
             if role == 'gm':
                 page.on('request', record)
                 page.on('response', record_reply)
+            keep_entry_closed(page)
             page.goto(seed['base'] + '/game/' + seed['campaign'])
             contexts[role], pages[role] = context, page
         gm, other = pages['gm'], pages['other-gm']
@@ -278,7 +280,7 @@ def smoke(seed, output, executable):
         expect(tracker.get_by_text(PROGRESS, exact=True)).to_be_visible()
         expect(tracker.get_by_text(INCOMPLETE, exact=False)).to_have_count(0)
         expect(action(tracker, 'retry')).to_have_count(0)
-        expect(observer.get_by_text(PROGRESS, exact=True)).to_be_visible(timeout=10000)
+        # A command that has changed nothing yet sends no event to the other GM.
         expect(observer.get_by_text(INCOMPLETE, exact=False)).to_have_count(0)
         expect(action(observer, 'retry')).to_have_count(0)
         deadline = time.monotonic() + 20
@@ -315,6 +317,7 @@ def smoke(seed, output, executable):
             current = state(gm, seed)
             score = current['combatants'][current['turn']]['initiative']
             assert score == expected, (score, expected)
+            expect(action(tracker, 'turn/next')).to_be_focused()
             expect(tracker.locator('.gw-combat-combatant.is-current [data-gw5-combat-initiative]')).to_have_value(str(expected))
             sequence.append(score)
         assert current['round'] == initial['round'] + 1
@@ -349,7 +352,7 @@ def smoke(seed, output, executable):
         assert accepted['turn'] == 0
         accepted_facts = initiative_facts(seed) if use_batch else None
         screenshot(gm, tracker, output, 'recoverable-failure')
-        expect(observer.get_by_text(PROGRESS, exact=True)).to_be_visible(timeout=10000)
+        # A command that has changed nothing yet sends no event to the other GM.
         expect(observer.get_by_text(INCOMPLETE, exact=False)).to_have_count(0)
         expect(action(observer, 'retry')).to_have_count(0)
 
@@ -359,6 +362,7 @@ def smoke(seed, output, executable):
         gm.on('request', record)
         gm.on('response', record_reply)
         gm.on('pageerror', lambda error: errors.append(str(error)))
+        keep_entry_closed(gm)
         gm.goto(seed['base'] + '/game/' + seed['campaign'])
         tracker = show_tracker(gm)
         expect(tracker.get_by_text(PROGRESS, exact=True)).to_be_visible()

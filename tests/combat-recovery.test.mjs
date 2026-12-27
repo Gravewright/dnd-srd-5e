@@ -82,7 +82,8 @@ test('a delayed public poll cannot offer recovery for an already acknowledged op
   try {
     await controller.rollInitiative('all');
     assert.equal(value.public().operation,null);
-    assert.equal(value.maps.users.get('gm').has('combat.scene.scene.intent'),false);
+    await new Promise(setImmediate);
+    assert.equal(value.maps.users.get('gm').get('combat.scene.scene.intent').value.confirmed,true);
     release();
     assert.equal((await poll).canResume,false);
   } finally {release();}

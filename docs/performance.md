@@ -29,7 +29,8 @@ Hosts 0.2.3 and 0.3.7 use the sequential path, as do journals started with an
 older package. A pending native batch requires that capability to resume;
 host downgrade never silently converts it into new individual rolls.
 The native contract accepts at most 64 entries; oversized batches fail visibly
-instead of partially rolling. Sheets are not cached across operations.
+instead of partially rolling. A sheet read by an earlier operation is reused
+only while the host lists the same actor and sheet or token revision.
 
 ## Measurements in a real browser
 
@@ -75,6 +76,30 @@ measurement by a further 87.6%. Small turn differences do not establish a
 material improvement. The sequential changes reduced combat reads from 66 to
 24, actor-index reads from 23 to two, and observed tracker child-list mutations
 from 143 to 11 per initiative operation.
+
+## Turn advancement in 0.3.0
+
+Same benchmark, twenty 2014 participants, deterministic `@init`, medians of
+three or four samples per package on one machine. `--latency 80` adds 80 ms to
+every browser request.
+
+| From the click until | Before | 0.3.0 |
+| --- | ---: | ---: |
+| Next turn, local, GM ready | 1,377–1,450 ms | 433 ms |
+| Next turn, local, player sees it | 1,317–1,394 ms | 379 ms |
+| Next turn, 80 ms, GM ready | 2,753 ms | 892 ms |
+| Next turn, 80 ms, player sees it | 2,317 ms | 800 ms |
+| Roll all, local, GM ready | 1,515–1,673 ms | 578 ms |
+| Roll all, 80 ms, GM ready | 2,659 ms | 1,050 ms |
+| Requests per turn | 46 | 17–18 |
+
+The first turn after opening the table still reads every sheet once. Later turns
+read only the sheets whose revision moved. The intent, tokens and display state
+are read together, and independent writes are sent together. A turn with no
+effects to apply records only its public completion; until that is stored, a
+retry replays the same UUID. The accepted command supplies the new encounter.
+Rows, buttons and the list keep their nodes until their own content changes,
+so scrolling, focus and portraits stay in place.
 
 ## Sequential compatibility and interface updates
 

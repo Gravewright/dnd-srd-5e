@@ -27,6 +27,7 @@ class Element extends Target {
       toggle:(value,on)=>{const names=new Set(this.className.split(' '));if(on??!names.has(value))names.add(value);else names.delete(value);this.className=[...names].join(' ');}};
   }
   append(...children){for(const child of children){child.remove();child.parentElement=this;this.children.push(child);}}
+  insertBefore(child,before){child.remove();child.parentElement=this;this.children.splice(before?this.children.indexOf(before):this.children.length,0,child);return child;}
   replaceChildren(...children){for(const child of this.children)child.parentElement=null;this.children=[];this._text='';this.append(...children);}
   get textContent(){return this._text+this.children.map(child=>child.textContent).join('');}
   set textContent(value){this.replaceChildren();this._text=String(value);}

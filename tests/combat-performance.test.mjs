@@ -129,6 +129,53 @@ test('a next-turn CAS rejection rebuilds the effect plan from the freshly read e
   assert.deepEqual(attempts.map(call=>call.payload.version),[1,2]);
   assert.equal(new Set(attempts.map(call=>call.requestId)).size,2);
   assert.equal(value.count('combat','nextTurn'),1);assert.equal(value.native.turn,0);
-  assert.equal(value.native.round,2);assert.equal(reads,3);
+  assert.equal(value.native.round,2);assert.equal(reads,2,'Initial and rejected CAS; the accepted turn is its own projection.');
   assert.equal(value.sheetReads.length,4,'Both initial and rebased phases have their own frozen plan.');
+});
+
+/** The host lists actor and token revisions beside the encounter. */
+function revised(value) {
+  const client=value.client(),read=client.api.actors.state;
+  client.api.actors.state=async()=>{
+    const state=await read();for(const actor of state.actors){const doc=value.docs.get(actor.id);actor.version=doc.version;actor.sheetVersion=doc.sheetVersion;}
+    return state;
+  };
+  return createCombatController({...client,sceneId:'scene'});
+}
+
+test('later turns read again only the sheets whose revision moved',async()=>{
+  const value=fixture({entries:['linked','snapshot','enemy'].map((id,index)=>({id,actor_id:id==='enemy'?'monster':'hero',token_id:id,initiative:20-index}))});
+  const controller=revised(value);
+  await controller.next();assert.equal(value.sheetReads.length,3);
+  await controller.next();assert.equal(value.sheetReads.length,3,'Nothing changed.');
+  value.edit('monster',data=>{data.effects=[{data:{duration:{type:'turns',value:3,expires:'start'}}}];});
+  value.docs.get('snapshot').data.notes='edited';value.docs.get('snapshot').sheetVersion++;value.tokens.find(token=>token.id==='snapshot').version++;
+  value.sheetReads.length=0;await controller.previous();await controller.next();
+  assert.deepEqual(value.sheetReads.slice(0,2).map(read=>read.tokenId??read.actorId).sort(),['monster','snapshot']);
+});
+
+test('an effect added between turns is found, and ticks once',async()=>{
+  const value=fixture(),controller=revised(value);
+  await controller.next();
+  value.edit('hero',data=>{data.effects=[{data:{duration:{type:'turns',value:3,expires:'start'}}}];});
+  await controller.next();
+  assert.equal(value.docs.get('hero').data.effects[0].data.duration.remaining,2);
+  assert.equal(value.count('actors','saveSheet'),1);
+});
+
+test('a turn without effects waits for few consecutive requests',async()=>{
+  const value=fixture(),controller=revised(value);await controller.next();
+  let calls=0;value.hooks.storage=call=>{if(call.when!=='after')calls++;};
+  await controller.next();
+  assert.ok(calls<=10,`${calls} storage requests`);
+});
+
+test('an event projection is shown before anything is read, and never goes back',async()=>{
+  const value=fixture(),controller=value.controller();
+  assert.equal(controller.project({...structuredClone(value.native),version:9}),null,'Nothing is shown before the first authorized read.');
+  await controller.refresh();
+  const next={...structuredClone(value.native),version:5,round:3};
+  assert.equal(controller.project(next).state.round,3);
+  assert.equal(controller.project({...next,version:4,round:2}),null);
+  assert.equal(controller.project({...next,version:6,sceneId:'other'}),null);
 });

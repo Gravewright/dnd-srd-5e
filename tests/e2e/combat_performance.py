@@ -1,7 +1,7 @@
 """Measure real package combat requests and latency on a disposable host table.
 
 Use the same host, browser, participant count and repetitions for both archives.
-Results include localhost UI latency, not an estimate of Internet latency.
+Results include localhost UI latency; --latency adds a fixed delay per request.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from combat_order import action, resolve_host, show_tracker, state
 from review_server import available_port, configure_environment, create_fixture
+from waiting import keep_entry_closed
 
 
 def serve(args):
@@ -44,7 +45,7 @@ def serve(args):
     Token.objects.filter(scene_id=seed['scene']).delete()
     tokens = []
     for index in range(args.participants):
-        data = {**deepcopy(template.data), 'rulesEdition': '2024' if index % 2 else '2014',
+        data = {**deepcopy(template.data), 'rulesEdition': '2014',
                 'init_misc': index, 'init': index + 3}
         actor = Actor.objects.create(campaign_id=seed['campaign'], name=f'Combatant {index:02}',
             type='character' if index % 2 else 'monster', data=data, permissions=template.permissions)
@@ -71,6 +72,9 @@ def measure(seed, args):
             context.add_cookies([{**seed['sessions'][role], 'url': seed['base']}])
             page = context.new_page()
             page.on('pageerror', lambda error: errors.append(str(error)))
+            if args.latency:
+                context.new_cdp_session(page).send('Network.emulateNetworkConditions', {'offline': False,
+                    'latency': args.latency, 'downloadThroughput': -1, 'uploadThroughput': -1})
             if role == 'gm':
                 def record(request):
                     if '/modules/gravewright.5e-srd/api' in request.url:
@@ -98,6 +102,7 @@ def measure(seed, args):
                 page.on('requestfinished', finished)
                 page.on('response', lambda response: failures.append({'url': response.url,
                     'body': response.text()}) if response.status >= 400 and '/modules/gravewright.5e-srd/' in response.url else None)
+            keep_entry_closed(page)
             page.goto(seed['base'] + '/game/' + seed['campaign'])
             show_tracker(page)
             page.locator('[data-panel="chat"]').click()
@@ -230,6 +235,7 @@ def main():
     parser.add_argument('--formula', default='@init', choices=('@init', '1d20 + @init'))
     parser.add_argument('--roll-interval', type=float, default=10.1,
                         help='Seconds between initiative batches; use 0.5 to exercise the host chat budget.')
+    parser.add_argument('--latency', type=int, default=0, help='Milliseconds added to every browser request.')
     parser.add_argument('--serve', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--fixture', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--seed', type=Path, help=argparse.SUPPRESS)

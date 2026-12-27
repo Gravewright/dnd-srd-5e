@@ -57,7 +57,7 @@ test('a rejected native Previous releases its own reservation so a valid Next ca
 
 test('post-acceptance storage validation or quota failures retain recovery instead of cancelling the turn',async()=>{
   for(const code of ['invalid_input','invalid','invalid_data','quota']){
-    const value=fixture();let once=true;
+    const value=fixture({data:{monster:{effects:[duration()]}}});let once=true;
     value.hooks.storage=call=>{if(once&&call.when==='before'&&call.value?.done&&call.value.result?.nativeAction==='nextTurn'){
       once=false;throw error(code);
     }};
@@ -66,6 +66,19 @@ test('post-acceptance storage validation or quota failures retain recovery inste
     assert.equal(value.public().completed?.length||0,0);
     await value.controller().resumePending();
     assert.equal(value.count('combat','nextTurn'),1);assert.equal(value.public().operation,null);
+    assert.equal(new Set(value.calls.filter(call=>call.method==='nextTurn').map(call=>call.requestId)).size,1);
+  }
+});
+
+test('a turn without effects keeps its UUID when the public completion is lost before or after it is stored',async()=>{
+  for(const when of ['before','after'])for(const remounted of [false,true]) {
+    const value=fixture(),controller=value.controller();let once=true;
+    value.hooks.storage=call=>{if(once&&call.when===when&&call.scope==='table'&&call.value.completed?.length){once=false;throw error('network');}};
+    await assert.rejects(controller.next(),{code:'network'});
+    assert.equal(value.count('combat','nextTurn'),1);assert.equal(!!value.public().operation,when==='before');
+    await (remounted?value.controller():controller).next();
+    assert.equal(value.count('combat','nextTurn'),1,'The retry replays the accepted turn.');assert.equal(value.native.turn,1);
+    assert.equal(value.public().operation,null);
     assert.equal(new Set(value.calls.filter(call=>call.method==='nextTurn').map(call=>call.requestId)).size,1);
   }
 });
@@ -94,7 +107,7 @@ test('a lost native turn response replays its UUID and applies clocks once',asyn
 
 test('native accepted plus checkpoint CAS failure keeps the same native UUID',async()=>{
   for(const method of ['nextTurn','roll']) {
-    const value=fixture(),controller=value.controller();let once=true;
+    const value=fixture({data:{monster:{effects:[duration()]}}}),controller=value.controller();let once=true;
     value.hooks.storage=call=>{
       if(once&&call.when==='before'&&call.value?.done&&
         (method==='roll'?call.value.result?.roll:call.value.result?.nativeAction==='nextTurn')) {

@@ -12,11 +12,16 @@ const progressKey=action=>{
   if(['end','native-stop'].includes(action))return 'combat.progressStop';
   return 'combat.progressUpdate';
 };
-const paths={play:'m8 4 12 8-12 8Z',stop:'M5 5h14v14H5Z',pause:'M8 5v14M16 5v14',previous:'m15 5-7 7 7 7',next:'m9 5 7 7-7 7',
-  previousRound:'M4 10a8 8 0 1 1 1 8M4 3v7h7',nextRound:'M20 10a8 8 0 1 0-1 8M20 3v7h-7',
-  dice:'M4 4h16v16H4ZM8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01',npcs:'M7 18v-3a7 7 0 1 1 10 0v3H7ZM10 18v4M14 18v4M8 10h1M15 10h1',
-  missing:'M9 8a3 3 0 1 1 5 2c-2 1-2 2-2 4M12 18h.01',plus:'M12 4v16M4 12h16',settings:'M4 7h16M4 17h16M8 3v8M16 13v8',
-  actions:'M12 5h.01M12 12h.01M12 19h.01'};
+const HEX='M12 2.5 20.2 7.2v9.6L12 21.5 3.8 16.8V7.2Z';
+// Drawn for this package on a 24 px grid.
+const paths={start:'M4 4l11 11M20 4 9 15M13 17l4-4M11 17l-4-4M15.2 15.2 20 20M8.8 15.2 4 20',end:'M6 21V3.5M6 4.5h12l-3 4 3 4H6',
+  pause:'M8.5 5v14M15.5 5v14',resume:'m8 5 11 7-11 7Z',previous:'M20 12H5M11 6l-6 6 6 6',next:'M4 12h15M13 6l6 6-6 6',
+  previousRound:'M4.6 8.6a8.2 8.2 0 1 1-.6 5M4 3.6v5.2h5.2M9 12.4h6',nextRound:'M19.4 8.6a8.2 8.2 0 1 0 .6 5M20 3.6v5.2h-5.2M9 12.4h6M12 9.4v6',
+  all:`${HEX}M12 7.6l4.8 8H7.2ZM12 2.5v5.1M16.8 15.6l3.4 1.2M7.2 15.6l-3.4 1.2`,
+  npcs:'M7 9.2C4.6 8.6 3.4 6.4 3.6 3.2c1.6 1.8 3.4 2.6 5.6 2.8a9 9 0 0 1 5.6 0c2.2-.2 4-1 5.6-2.8.2 3.2-1 5.4-3.4 6V13a5 5 0 0 1-10 0ZM9.6 10.6l1.4 1M14.4 10.6l-1.4 1M9.6 14.6l1.2 1 1.2-1 1.2 1 1.2-1',
+  missing:`${HEX}M9.6 9.6a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.9M12 16.8h.01`,
+  add:'M5.8 8a3.7 3.7 0 1 0 7.4 0 3.7 3.7 0 1 0-7.4 0M2.8 20c.2-4 2.6-6 6.7-6 2 0 3.6.5 4.8 1.4M18.5 14v7M15 17.5h7',
+  configure:'M10.5 5.6L10.7 2.7L13.3 2.7L13.5 5.6L15.5 6.4L17.7 4.5L19.5 6.3L17.6 8.5L18.4 10.5L21.3 10.7L21.3 13.3L18.4 13.5L17.6 15.5L19.5 17.7L17.7 19.5L15.5 17.6L13.5 18.4L13.3 21.3L10.7 21.3L10.5 18.4L8.5 17.6L6.3 19.5L4.5 17.7L6.4 15.5L5.6 13.5L2.7 13.3L2.7 10.7L5.6 10.5L6.4 8.5L4.5 6.3L6.3 4.5L8.5 6.4ZM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',actions:'M12 5h.01M12 12h.01M12 19h.01'};
 
 /** The package owns controls and automation; the native tracker supplies its layout. */
 export async function mountTracker(block,system) {
@@ -34,20 +39,43 @@ export async function mountTracker(block,system) {
   const pendingProgress=()=>current?.tracker.stopping?'combat.progressStop':progressKey(current?.tracker.operation?.kind||'');
   const subscriptions=[],modals=new Set();
   let actionMenu;
+  // Each part of the panel keeps its nodes until its own content changes, so a
+  // turn does not rebuild portraits, fields, scrolling or focus.
+  const parts=new Map(),rows=new Map(),tools=new Map(),controls=new Set();
+  const lockable=(node,disabled)=>{node.gw5Locked=!!disabled;node.disabled=busy||node.gw5Locked;controls.add(node);return node;};
+  function part(name,content,build) {
+    const known=parts.get(name);if(known?.content===content)return known.node;
+    const node=build();parts.set(name,{content,node});return node;
+  }
+  function place(parent,nodes) {
+    const kept=new Set(nodes);
+    for(const child of [...parent.children])if(!kept.has(child))child.remove();
+    nodes.forEach((node,index)=>{if(parent.children[index]!==node)parent.insertBefore(node,parent.children[index]||null);});
+    return parent;
+  }
   // The host sends an empty name when this member may not know who it is.
   const nameOf=value=>String(value||'').trim()||t('combat.unknownCombatant');
   const el=(tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;};
   function glyph(name) {
     const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');
-    svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');
+    svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');
     svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
-    const path=doc.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[name]||paths.dice);svg.append(path);return svg;
+    const path=doc.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[name]);svg.append(path);return svg;
   }
   function button(action,key,task,{icon,disabled=false,primary=false,danger=false}={}) {
     const node=el('button',icon?'gw-combat-icon':'gw5-button');node.type='button';node.dataset.gw5CombatAction=action;
     node.title=t(key);node.setAttribute('aria-label',t(key));node.disabled=disabled||busy;
     if(primary)node.classList.add('gw-combat-icon--primary');if(danger)node.classList.add('gw-combat-icon--danger');
     node.append(icon?glyph(icon):doc.createTextNode(t(key)));node.onclick=event=>{event.stopPropagation();void run(task,action==='retry'?pendingProgress():progressKey(action));};return node;
+  }
+  /** One toolbar button, kept for as long as the language is the same. */
+  function tool(action,key,task,{icon,text,disabled=false,primary=false,danger=false}={}) {
+    let node=tools.get(action);
+    if(!node) {
+      node=button(action,key,task,{icon,primary,danger});tools.set(action,node);
+      if(text){node.classList.add('gw5-combat-labelled');node.append(el('span','',t(text)));}
+    }
+    return lockable(node,disabled);
   }
   function dismissActions(restore=false) {
     const menu=actionMenu;
@@ -126,6 +154,11 @@ export async function mountTracker(block,system) {
     if(disposed||context.tableId&&payload?.tableId&&payload.tableId!==context.tableId)return;
     const scene=payload?.sceneId??payload?.state?.sceneId??payload?.mapId;
     if(event!=='actors.changed'&&scene&&scene!==context.sceneId)return;
+    // Show an authorized newer turn now; the reads below complete it.
+    if(event==='combat.changed'&&!busy&&!reloading&&current) {
+      const shown=controller.project(payload?.state);
+      if(shown){current=shown;render();}
+    }
     if(event==='combat.changed'&&payload?.state)projections.state=payload.state;
     else if(event==='actors.changed'&&Array.isArray(payload?.actors)){actorsProjection=payload;delete projections.state;}
     else delete projections.state;
@@ -134,6 +167,7 @@ export async function mountTracker(block,system) {
   }
   async function run(task,status='combat.progressUpdate') {
     if(busy||disposed)return;
+    const holder=actionMenu?.trigger||(shell.contains(doc.activeElement)?doc.activeElement:null);
     busy=true;progress=status;errorKey='';lastTask=task;render();
     // Controller commands already finish with an authenticated refresh. Avoid a
     // second network wait after opening a modal: its submit must be usable now.
@@ -148,7 +182,16 @@ export async function mountTracker(block,system) {
       // A command revalidates membership. Earlier event projections must not
       // restore controls removed by that newer authorization result.
       actorsProjection=undefined;busy=false;
-      if(!disposed){render();if(dirty)void refresh();}
+      if(!disposed) {
+        render();
+        // Disabling the pressed control dropped the focus; give it back.
+        if(holder&&!modals.size&&(!doc.activeElement||doc.activeElement===doc.body)) {
+          const {gw5CombatMenu:menu,gw5CombatAction:action}=holder.dataset;
+          const next=holder.isConnected?holder:menu?target.querySelector(`[data-gw5-combat-menu="${menu}"]`):action?target.querySelector(`[data-gw5-combat-action="${action}"]`):null;
+          if(next&&!next.disabled)next.focus({preventScroll:true});
+        }
+        if(dirty)void refresh();
+      }
     }
   }
   function modal(title) {
@@ -206,13 +249,11 @@ export async function mountTracker(block,system) {
       actorType:view.actorType||view.type||'character',canEdit:view.canEdit,...entry.token_id?{tokenId:entry.token_id}:{}}},system,false,view);}
     catch(error){window.close(true);throw error;}
   }
-  function actions(entry,locked) {
-    const wrap=el('div','gw-combat-combatant__actions'),trigger=el('button','gw-combat-menu__trigger'),entries=[];
-    trigger.type='button';trigger.disabled=busy;trigger.dataset.gw5CombatMenu=entry.id;
-    trigger.title=t('combat.actions');trigger.setAttribute('aria-label',t('combat.actions'));trigger.setAttribute('aria-haspopup','menu');
-    trigger.setAttribute('aria-expanded','false');trigger.append(glyph('actions'));
+  const canOpen=entry=>!!entry.actor_id&&(current.isGM||entry.canControl||!!current.readable?.includes(entry.actor_id));
+  function choicesFor(entry) {
+    const entries=[],locked=isLocked();
     const item=(action,key,task,disabled=false)=>entries.push([action,key,task,disabled]);
-    if(entry.actor_id&&(current.isGM||entry.canControl||current.readable?.includes(entry.actor_id)))item('token/sheet','combat.openSheet',()=>openSheet(entry));
+    if(canOpen(entry))item('token/sheet','combat.openSheet',()=>openSheet(entry));
     if(current.isGM) {
       const command=(method,payload={})=>()=>controller.execute(method,{...identity(entry),...payload});
       item('initiative/roll-one','combat.rollOne',()=>controller.rollInitiative('one',entry),locked||!current.state.config?.formula);
@@ -223,10 +264,17 @@ export async function mountTracker(block,system) {
       item('flags/defeated',entry.defeated?'combat.restore':'combat.defeat',command('toggle',{defeated:!entry.defeated}),locked);
       item('combatants/remove','combat.remove',command('remove'),locked);
     }
-    if(!entries.length){wrap.hidden=true;return wrap;}
-    trigger.onclick=event=>{event.stopPropagation();showActions(trigger,entries);};
+    return entries;
+  }
+  function actions(entry) {
+    const wrap=el('div','gw-combat-combatant__actions'),trigger=el('button','gw-combat-menu__trigger');
+    if(!current.isGM&&!canOpen(entry)){wrap.hidden=true;return wrap;}
+    trigger.type='button';lockable(trigger,false);trigger.dataset.gw5CombatMenu=entry.id;
+    trigger.title=t('combat.actions');trigger.setAttribute('aria-label',t('combat.actions'));trigger.setAttribute('aria-haspopup','menu');
+    trigger.setAttribute('aria-expanded','false');trigger.append(glyph('actions'));
+    trigger.onclick=event=>{event.stopPropagation();showActions(trigger,choicesFor(entry));};
     trigger.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){
-      event.preventDefault();event.stopPropagation();showActions(trigger,entries,event.key==='ArrowUp');
+      event.preventDefault();event.stopPropagation();showActions(trigger,choicesFor(entry),event.key==='ArrowUp');
     }};
     wrap.append(trigger);return wrap;
   }
@@ -244,7 +292,7 @@ export async function mountTracker(block,system) {
     for(const resource of entry.bars||(entry.bar?[entry.bar]:[])) {
       const slot=resource.slot||'bar_1',percent=Math.max(0,Math.min(100,Number(resource.percent)||0));
       const bar=el('button',`gw-combat-bar ${percent<=25?'is-critical':percent<=50?'is-wounded':'is-healthy'}${slot==='bar_2'?' gw-combat-bar--secondary':''}`);
-      bar.type='button';bar.dataset.gw5CombatAction='resource/edit';bar.dataset.gw5ResourceSlot=slot;bar.disabled=busy||!entry.canControl;
+      bar.type='button';bar.dataset.gw5CombatAction='resource/edit';bar.dataset.gw5ResourceSlot=slot;lockable(bar,!entry.canControl);
       bar.setAttribute('aria-label',`${t('combat.resource')}: ${nameOf(entry.name)}, ${resource.value}/${resource.max}`);
       const track=el('span','gw-combat-bar__track'),fill=el('span','gw-combat-bar__fill');fill.style.width=`${percent}%`;track.append(fill);
       bar.append(track,el('span','gw-combat-bar__value',`${resource.value}/${resource.max}`));
@@ -254,63 +302,93 @@ export async function mountTracker(block,system) {
     row.append(main);
     if(current.isGM) {
       const input=el('input','gw-combat-combatant__score gw-combat-combatant__score--editable');input.type='number';input.step='any';input.min='-1000000';input.max='1000000';
-      input.value=entry.initiative??'';input.placeholder='—';input.disabled=locked||busy;input.dataset.gw5CombatInitiative=entry.id;
+      input.value=entry.initiative??'';input.placeholder='—';lockable(input,locked);input.dataset.gw5CombatInitiative=entry.id;
       input.setAttribute('aria-label',`${t('combat.initiative')}: ${nameOf(entry.name)}`);
       input.onchange=event=>{event.stopPropagation();void run(async()=>{
         if(!input.value.trim()||!input.checkValidity())throw Object.assign(new Error('combat.invalidResource'),{code:'combat.invalidResource'});
         await controller.execute('setInitiative',{...identity(entry),value:Number(input.value)});
       });};row.append(input);
     } else row.append(el('span','gw-combat-combatant__score',entry.initiative??'—'));
-    row.append(actions(entry,locked));return row;
+    row.append(actions(entry));return row;
+  }
+  const isPending=()=>!!(current.tracker.operation||current.tracker.stopping),isLocked=()=>current.paused||isPending();
+  function header(state) {
+    const active=!!state.active,named=state.combatants.some(entry=>entry.is_current)?nameOf(state.current_name):'—';
+    const next=state.next_name||active&&state.combatants.some(entry=>entry.is_next)?t('combat.nextUp',{name:nameOf(state.next_name)}):'';
+    const node=part('header',JSON.stringify([active,state.round,named]),()=>{
+      const value=el('header','gw-combat-header');
+      value.append(el('strong','gw-combat-header__title',active?t('combat.round',{round:state.round}):t('combat.inactive')));
+      if(active)value.append(el('span','gw-combat-header__current',named));
+      return value;
+    });
+    // Progress takes the place of the next name, so the list never moves.
+    const running=busy||isPending()?t(busy?progress:pendingProgress()):'',aside=part('aside','',()=>el('div','gw5-combat-aside'));
+    node.classList.toggle('is-running',!!running);
+    place(aside,[...next?[part('next',next,()=>el('span','gw-combat-header__next',next))]:[],
+      ...running?[part('progress',running,()=>{const label=el('span','gw5-combat-progress',running);label.role='status';return label;})]:[]]);
+    if(aside.parentElement!==node)node.append(aside);
+    return node;
+  }
+  function toolbars(state) {
+    const pending=isPending(),locked=isLocked(),stopped=locked||!state.active,canStop=state.active||pending;
+    const main=part('toolbar','',()=>el('div','gw-combat-toolbar')),second=part('rollbar','',()=>el('div','gw-combat-rollbar'));
+    place(main,canStop?[
+      tool('round/previous','combat.previousRound',()=>controller.previousRound(),{icon:'previousRound',disabled:stopped||state.round<=1}),
+      tool('turn/previous','combat.previous',()=>controller.previous(),{icon:'previous',disabled:stopped}),
+      tool('turn/next','combat.next',()=>controller.next(),{icon:'next',text:'combat.next',primary:true,disabled:stopped}),
+      tool('round/next','combat.nextRound',()=>controller.nextRound(),{icon:'nextRound',disabled:stopped}),
+      current.paused?tool('resume','combat.resume',()=>controller.resume(),{icon:'resume',primary:true,disabled:pending||!state.active})
+        :tool('pause','combat.pause',()=>controller.pause(),{icon:'pause',disabled:pending||!state.active}),
+      tool('end','combat.stop',()=>controller.stop(),{icon:'end',danger:true}),
+    ]:[tool('start','combat.start',()=>controller.start(),{icon:'start',text:'combat.start',primary:true,disabled:locked||!state.combatants.length})]);
+    const scopes=part('scopes','',()=>{const node=el('div','gw5-combat-scopes');node.setAttribute('role','group');node.setAttribute('aria-label',t('combat.initiative'));return node;});
+    place(scopes,[['all','combat.rollAll','combat.scopeAll'],['npcs','combat.rollNpcs','combat.scopeNpcs'],['missing','combat.rollMissing','combat.scopeMissing']].map(([scope,key,text])=>
+      tool(`initiative/roll-${scope}`,key,()=>controller.rollInitiative(scope),{icon:scope,text,disabled:locked||!state.combatants.length||!state.config?.formula})));
+    place(second,[scopes,tool('combatants/add','combat.add',addCombatant,{icon:'add',disabled:locked}),
+      tool('initiative/configure','combat.configure',()=>formModal('combat.configure','combat.formula',current.state.config?.formula||'',formula=>controller.execute('configure',{formula})),{icon:'configure',disabled:locked})]);
+    return [main,second];
+  }
+  function notices() {
+    const shown=[],pending=isPending(),{isGM,canResume}=current,resumable=isGM&&!busy&&canResume,retryable=isGM&&!busy&&!canResume&&!pending&&!!errorKey;
+    if(current.paused)shown.push(part('paused','',()=>el('p','gw5-combat-status',t('combat.paused'))));
+    if(!isGM)shown.push(part('role','',()=>el('p','gw5-combat-status',t('combat.gmControls'))));
+    if(errorKey||resumable)shown.push(part('notice',JSON.stringify([errorKey,pending,resumable,retryable]),()=>{
+      const notice=el('div','gw5-combat-status');notice.role=errorKey?'alert':'status';if(errorKey)notice.append(el('p','',t(errorKey)));
+      if(errorKey&&pending&&canResume)notice.append(el('p','',t('combat.pending')));
+      if(resumable)notice.append(lockable(button('retry',errorKey?'combat.retry':'combat.resumePending',()=>controller.retry()),false));
+      if(retryable)notice.append(lockable(button('retry','combat.retry',()=>(lastTask||refresh)()),false));
+      return notice;
+    }));
+    const legacy=system.compatibility?.current;
+    if(legacy&&legacy.state!=='absent')shown.push(tool('legacy','legacy.title',()=>openLegacyMigration(block,system)));
+    return shown;
+  }
+  function list(state) {
+    const node=part('list','',()=>el('div','gw-combat-list')),locked=isLocked(),seen=new Set();
+    const entries=state.combatants.map(entry=>{
+      const content=JSON.stringify([entry,locked,current.isGM,canOpen(entry)]);seen.add(entry.id);
+      if(rows.get(entry.id)?.content!==content)rows.set(entry.id,{content,node:combatant(entry,locked)});
+      return rows.get(entry.id).node;
+    });
+    for(const id of rows.keys())if(!seen.has(id))rows.delete(id);
+    return place(node,entries.length?entries:[part('empty','',()=>el('p','tool-empty gw-combat-empty',t('combat.empty')))]);
   }
   function render(force=false) {
     if(disposed)return;
     const key=JSON.stringify([current?.state,current?.isGM,current?.paused,current?.canResume,current?.tracker?.operation,current?.tracker?.stopping,
-      busy,errorKey,progress,system.compatibility?.current?.state]);
+      current?.readable,busy,errorKey,progress,system.compatibility?.current?.state]);
     if(!force&&key===lastRender)return;
     lastRender=key;
+    if(force)for(const cache of [parts,rows,tools])cache.clear();
     const menuReturn=actionMenu?.trigger.dataset.gw5CombatMenu;
     dismissActions();
-    const focused=doc.activeElement,focusKey=focused?.closest?.('.gw5-combat')===shell?focused.dataset.gw5CombatAction:null;
-    target.replaceChildren();target.setAttribute('aria-busy',String(busy));
-    if(!current) {target.append(el('p','gw5-notice',t(errorKey||'combat.loading')));if(errorKey)target.append(button('retry','combat.retry',refresh));return;}
-    const {state,isGM,paused,tracker}=current,pending=!!(tracker.operation||tracker.stopping),locked=paused||pending,canStop=state.active||pending;
+    target.setAttribute('aria-busy',String(busy));
+    if(!current) {place(target,[el('p','gw5-notice',t(errorKey||'combat.loading')),...errorKey?[button('retry','combat.retry',refresh)]:[]]);return;}
+    const {state,isGM}=current;
     target.classList.toggle('is-active',!!state.active);
-    const header=el('header','gw-combat-header');header.append(el('strong','gw-combat-header__title',state.active?t('combat.round',{round:state.round}):t('combat.inactive')));
-    if(state.active)header.append(el('span','gw-combat-header__current',state.combatants.some(entry=>entry.is_current)?nameOf(state.current_name):'—'));
-    if(state.next_name||state.active&&state.combatants.some(entry=>entry.is_next))header.append(el('span','gw-combat-header__next',t('combat.nextUp',{name:nameOf(state.next_name)})));target.append(header);
-    if(isGM) {
-      const toolbar=el('div','gw-combat-toolbar');
-      toolbar.append(button(canStop?'end':'start',canStop?'combat.stop':'combat.start',canStop?()=>controller.stop():()=>controller.start(),
-        {icon:canStop?'stop':'play',disabled:!canStop&&(locked||!state.combatants.length),danger:canStop}),
-      button('turn/previous','combat.previous',()=>controller.previous(),{icon:'previous',disabled:locked||!state.active}),
-      button('turn/next','combat.next',()=>controller.next(),{icon:'next',primary:true,disabled:locked||!state.active}),
-      button('round/previous','combat.previousRound',()=>controller.previousRound(),{icon:'previousRound',disabled:locked||!state.active||state.round<=1}),
-      button('round/next','combat.nextRound',()=>controller.nextRound(),{icon:'nextRound',disabled:locked||!state.active}),
-      button(paused?'resume':'pause',paused?'combat.resume':'combat.pause',paused?()=>controller.resume():()=>controller.pause(),{icon:paused?'play':'pause',disabled:pending||!state.active}));target.append(toolbar);
-      const rollbar=el('div','gw-combat-rollbar');
-      for(const [scope,key,icon] of [['all','combat.rollAll','dice'],['npcs','combat.rollNpcs','npcs'],['missing','combat.rollMissing','missing']])
-        rollbar.append(button(`initiative/roll-${scope}`,key,()=>controller.rollInitiative(scope),{icon,primary:scope==='all',disabled:locked||!state.combatants.length||!state.config?.formula}));
-      rollbar.append(button('combatants/add','combat.add',addCombatant,{icon:'plus',disabled:locked}),
-        button('initiative/configure','combat.configure',()=>formModal('combat.configure','combat.formula',state.config?.formula||'',formula=>controller.execute('configure',{formula})),{icon:'settings',disabled:locked}));target.append(rollbar);
-    }
-    if(paused)target.append(el('p','gw5-combat-status',t('combat.paused')));
-    if(!isGM)target.append(el('p','gw5-combat-status',t('combat.gmControls')));
-    if(errorKey||busy||pending) {
-      const notice=el('div','gw5-combat-status');notice.role=errorKey?'alert':'status';notice.append(el('p','',t(errorKey||(busy?progress:pendingProgress()))));
-      if(errorKey&&pending&&current.canResume)notice.append(el('p','',t('combat.pending')));
-      if(isGM&&!busy) {
-        if(current.canResume)notice.append(button('retry',errorKey?'combat.retry':'combat.resumePending',()=>controller.retry()));
-        else if(!pending&&errorKey)notice.append(button('retry','combat.retry',lastTask||refresh));
-      }
-      target.append(notice);
-    }
-    const legacy=system.compatibility?.current;
-    if(legacy&&legacy.state!=='absent')target.append(button('legacy','legacy.title',()=>openLegacyMigration(block,system)));
-    const list=el('div','gw-combat-list');if(!state.combatants.length)list.append(el('p','tool-empty gw-combat-empty',t('combat.empty')));
-    for(const entry of state.combatants)list.append(combatant(entry,locked));target.append(list);
+    place(target,[header(state),...isGM?toolbars(state):[],...notices(),list(state)]);
+    for(const node of controls)if(target.contains(node))node.disabled=busy||node.gw5Locked;else controls.delete(node);
     if(menuReturn&&!busy)target.querySelector(`[data-gw5-combat-menu="${menuReturn}"]`)?.focus({preventScroll:true});
-    if(focusKey)target.querySelector(`[data-gw5-combat-action="${focusKey}"]:not(:disabled)`)?.focus();
   }
   for(const event of ['combat.changed','actors.changed','tokens.changed']){
     const handler=payload=>changed(event,payload);

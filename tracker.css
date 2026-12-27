@@ -1,6 +1,25 @@
 .gw-combat-panel.gw5-combat{height:100%;min-height:0;--combat-current:#4ade80;--combat-next:#facc15;}
 .gw5-combat .gw-combat-icon svg,.gw5-combat .gw-combat-menu__trigger svg{width:18px;height:18px;}
+.gw5-combat .gw-combat-toolbar{justify-content:stretch;}
+.gw5-combat .gw-combat-toolbar>.gw-combat-icon{flex:0 0 36px;width:36px;height:36px;}
+.gw5-combat .gw-combat-toolbar>.gw5-combat-labelled{flex:1 1 auto;width:auto;}
+.gw5-combat .gw-combat-toolbar>[data-gw5-combat-action="pause"],.gw5-combat .gw-combat-toolbar>[data-gw5-combat-action="resume"]{margin-left:var(--space-2);}
+.gw5-combat .gw5-combat-labelled{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);padding:var(--space-0) var(--space-2);font-family:inherit;font-size:13px;white-space:nowrap;}
+.gw5-combat .gw-combat-toolbar>.gw-combat-icon--primary{background:color-mix(in srgb,var(--gw-combat-accent) 14%,transparent);font-weight:600;}
 .gw5-combat .gw-combat-rollbar{flex-wrap:wrap;}
+.gw5-combat-scopes{display:flex;flex:1 1 auto;}
+.gw5-combat .gw5-combat-scopes>.gw-combat-icon{flex:1 1 auto;width:auto;border-radius:0;margin-left:-1px;color:var(--text);}
+.gw5-combat .gw5-combat-scopes>:first-child{margin-left:0;border-radius:var(--radius-md) 0 0 var(--radius-md);}
+.gw5-combat .gw5-combat-scopes>:last-child{border-radius:0 var(--radius-md) var(--radius-md) 0;}
+.gw5-combat .gw-combat-icon:not(:disabled):hover,.gw5-combat .gw-combat-icon:focus-visible{position:relative;z-index:1;}
+.gw5-combat .gw-combat-icon:focus-visible{outline:1px solid var(--accent);outline-offset:1px;}
+.gw5-combat-aside{display:grid;margin-left:auto;text-align:right;}
+.gw5-combat-aside>*{grid-area:1/1;}
+.gw5-combat-progress{font-size:12px;color:var(--text-muted);opacity:0;animation:gw5-combat-appear 0s .3s forwards;}
+.gw5-combat .is-running .gw-combat-header__next{animation:gw5-combat-leave 0s .3s forwards;}
+@keyframes gw5-combat-appear{to{opacity:1;}}
+@keyframes gw5-combat-leave{to{opacity:0;}}
+@media (pointer:coarse){.gw5-combat .gw-combat-toolbar>.gw-combat-icon,.gw5-combat .gw-combat-rollbar .gw-combat-icon{height:40px;}}
 .gw5-combat-menu{position:fixed;z-index:var(--z-popover,10000);max-width:calc(100vw - var(--space-4));}
 .gw5-combat-menu .gw-combat-menu__list{position:static;inset:auto;box-sizing:border-box;min-width:min(180px,calc(100vw - var(--space-4)));max-width:calc(100vw - var(--space-4));max-height:min(420px,calc(100dvh - var(--space-4)));overflow-y:auto;}
 .gw5-combat .gw-combat-menu__trigger{padding:var(--space-0);border:0;background:transparent;font:inherit;}

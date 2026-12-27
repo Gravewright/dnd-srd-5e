@@ -50,8 +50,10 @@ export function combatPhases(state, method) {
 
 export function createCombatController({api, storage, sceneId, compatibility, signal, rollPacing, t=key=>key}) {
   const key = `combat.scene.${part(sceneId)}`, intentKey = `${key}.intent`;
-  let state, actors, publicRecord, intent, operation, journal, owner, recovery, recoveryKey, nativeVersion, nativeSnapshot, freshJournal=false;
-  const visitedSteps=new Set();
+  let state, actors, publicRecord, intent, operation, journal, owner, recovery, recoveryKey, nativeVersion, nativeSnapshot, freshJournal=false, settling, earlyTokens, plannedVersion;
+  const visitedSteps=new Set(),stepRevisions=new Map();
+  // Sheets already read for this encounter, reused while the host reports the same revision.
+  const sheets=new Map();
   const pacing=rollPacing||createCombatRollPacing({api,signal});
   const acknowledged = new Set();
   const acknowledgedResources = new Set();
@@ -92,8 +94,14 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     // Encounter identity changes on Start/Stop; the scene revision still grows.
     if(!supplied || !state || state.version<=nextState.version)state=nextState;
     actors=nextActors;publicRecord=nextPublic;
+    if(!actors.is_gm)sheets.clear();
     await refreshRecovery();
     return snapshot();
+  }
+  /** Accept a newer encounter from an event before anything is read again. */
+  function project(next) {
+    if(!state||!actors||next?.sceneId!==sceneId||!Array.isArray(next.combatants)||!(next.version>state.version))return null;
+    state=copy(next);return snapshot();
   }
   async function syncPublic() {publicRecord=await storage.table.get(key);await refreshRecovery();return snapshot();}
   function running() {if(isPaused(publicRecord?.value)) throw fail('combat.pausedError');}
@@ -127,20 +135,29 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     if(!currentReceipt(pending))await refresh();
     if(!currentReceipt(pending))throw fail('combat.operationBusy');
     acknowledged.add(pending.value.id);
-    try {
-      // The batch owns this exact intent revision. CAS still prevents an older
+    const settle=async()=>{try {
+      // The operation owns this exact intent revision. CAS still prevents an older
       // completion from confirming or deleting a later operation's intent.
       let record=compact?pending:await storage.user.get(intentKey);
       if(record?.value.id===pending.value.id) {
         record=await storage.user.set(intentKey,{...record.value,confirmed:true},{expectedRevision:record.revision});
-        // Keep one small confirmed batch intent per scene; the next operation
+        // Keep one small confirmed intent per scene; the next operation
         // replaces it with CAS. Cleanup must not race that next replacement.
         if(!compact)try {await storage.user.delete(intentKey,{expectedRevision:record.revision});}catch{/* Confirmed receipts remain safe to clean later. */}
       }
-    } catch {/* Public completion remains the authoritative confirmation. */}
+    } catch {/* Public completion remains the authoritative confirmation. */}};
+    // The controls are free as soon as the completion is public. The next
+    // command waits for this private confirmation before replacing the intent.
+    settling=settle();if(!compact)await settling;
     return snapshot();
   }
-  async function begin(kind, details={}, validate, journalDefaults={}) {
+  async function begin(kind, details={}, validate, journalDefaults={}, prepare) {
+    await settling;
+    // A known GM reads the private intent and the tokens beside the display
+    // state. Revisions still reject anything that changed in between.
+    const early=actors?.is_gm?Promise.all([ownerId(),storage.user.get(intentKey)]):null;
+    early?.catch(()=>{});plannedVersion=undefined;
+    earlyTokens=early&&prepare?api.tokens.state({mapId:sceneId}):undefined;earlyTokens?.catch(()=>{});
     await refresh();
     if(!actors.is_gm)throw fail('permission_denied');
     validate?.();
@@ -148,8 +165,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     nativeSnapshot=state;
     running();await compatibility?.assertReady();
     const publicKind=details.method?`native-${details.method}`:details.scope?`initiative-${details.scope}`:'operation';
-    const compact=journalDefaults.initiativeTransport==='native-batch-v1';
-    const [owned,previous]=compact?await Promise.all([ownerId(),storage.user.get(intentKey)]):[await ownerId(),await storage.user.get(intentKey)];
+    const [owned,previous]=await (early||Promise.all([ownerId(),storage.user.get(intentKey)]));
     let createdIntent=false;
     if(previous && !previous.value.confirmed && !acknowledged.has(previous.value.id)) {
       if(previous.value.kind!==kind || previous.value.owner!==owned)throw fail('combat.operationBusy');
@@ -171,14 +187,22 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       if(value.operation)throw fail('combat.operationBusy');
       if(isPaused(value))throw fail('combat.pausedError');
       value.operation=operation;
-    },{claim:true,known:compact?publicRecord:undefined});
-    if(intent.value.stage!=='running')intent=await storage.user.set(intentKey,{...intent.value,stage:'running'},{expectedRevision:intent.revision});
-    const journalKey=`${key}.operation.${operation.id}`;
-    journal=compact&&createdIntent?null:await storage.user.get(journalKey);
-    freshJournal=!journal;visitedSteps.clear();
-    if(!journal)journal=await storage.user.set(journalKey,{
-      steps:journalDefaults.initiativeTransport==='native-batch-v1'?[checkpointKey('initiative-batch')]:[],
-      plans:{},...journalDefaults},{expectedRevision:null});
+    },{claim:true,known:publicRecord});
+    const saved=createdIntent?null:await storage.user.get(`${key}.operation.${operation.id}`);
+    // Only an intent created here has no checkpoints to look for.
+    freshJournal=createdIntent;visitedSteps.clear();stepRevisions.clear();
+    journal=saved||{revision:null,value:{
+      steps:journalDefaults.initiativeTransport==='native-batch-v1'?[checkpointKey('initiative-batch')]
+        :details.method?[checkpointKey('command')]:[],
+      plans:{},...journalDefaults}};
+    // These writes do not depend on each other and all precede the command. An
+    // initiative records its transport now; a turn records its plan; a plain
+    // command has nothing to add to its own checkpoint.
+    const writes=await Promise.allSettled([
+      intent.value.stage==='running'?null:storage.user.set(intentKey,{...intent.value,stage:'running'},{expectedRevision:intent.revision})
+        .then(record=>{intent=record;}),
+      !saved&&journalDefaults.initiativeTransport?saveJournal(journal.value):createdIntent&&!journalDefaults.initiativeTransport?prepare?.():null]);
+    const failed=writes.find(result=>result.status==='rejected');if(failed)throw failed.reason;
     pacing.start();
     return {completed:false,intent};
   }
@@ -200,16 +224,20 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     if(record?.value.operation?.id!==operation?.id || record?.value.stopping)throw fail('combat.operationBusy');
   }
   const checkpointKey=name=>`${key}.step.${operation.id}.${part(name)}`;
-  async function step(name,domain,method,build,{reconcile,perform}={}) {
+  async function step(name,domain,method,build,{reconcile,perform,final}={}) {
     const stepKey=checkpointKey(name);
     // A journal created by this invocation has no earlier checkpoints. Any
     // resumed journal still reads each checkpoint, including lost SET replies.
     let saved=freshJournal&&!visitedSteps.has(stepKey)?null:await storage.user.get(stepKey);
     visitedSteps.add(stepKey);
+    const keep=async(value,revision)=>{
+      const record=await storage.user.set(stepKey,value,{expectedRevision:revision});
+      stepRevisions.set(stepKey,record.revision);return record;
+    };
     for(let attempt=0;attempt<4;attempt++) {
       if(!saved) {
         const requestId=uuid(),payload=await build(requestId);
-        saved=await storage.user.set(stepKey,{requestId,payload,done:false},{expectedRevision:null});
+        saved=await keep({requestId,payload,done:false},null);
       }
       // Register existing steps too: a lost creation response must not leave
       // untracked private checkpoints after a successful recovery.
@@ -219,7 +247,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       if(saved.value.done)return copy(saved.value.result);
       const confirmed=reconcile && await reconcile(saved.value.requestId);
       if(confirmed) {
-        saved=await storage.user.set(stepKey,{...saved.value,done:true,result:confirmed},{expectedRevision:saved.revision});
+        saved=await keep({...saved.value,done:true,result:confirmed},saved.revision);
         return confirmed;
       }
       let result;
@@ -236,7 +264,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
         }
         const confirmed=reconcile && await reconcile(saved.value.requestId);
         if(confirmed) {
-          saved=await storage.user.set(stepKey,{...saved.value,done:true,result:confirmed},{expectedRevision:saved.revision});return confirmed;
+          saved=await keep({...saved.value,done:true,result:confirmed},saved.revision);return confirmed;
         }
         // Only an explicit native rejection permits a new UUID and revision.
         // Subsequent builds must read current combat state after a CAS conflict.
@@ -245,7 +273,12 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       }
       // A failed checkpoint is a storage failure, not a rejected native CAS.
       // Preserve the accepted command's UUID and replay its receipt on retry.
-      saved=await storage.user.set(stepKey,{...saved.value,done:true,result},{expectedRevision:saved.revision});
+      // With nothing left to apply, the public completion is the only fact to
+      // record: until it is written, a retry replays this same UUID.
+      if(final?.())return result;
+      // The projection is only useful now. Recovery reads the live encounter.
+      const {combatants,...kept}=result&&typeof result==='object'?result:{};
+      saved=await keep({...saved.value,done:true,result:combatants?kept:result},saved.revision);
       return result;
     }
   }
@@ -273,9 +306,9 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       return api.actors.saveSheet({...payload,name:view.name,data},{requestId});
     }});
   }
-  async function nativeStep(name,method,payload={}) {
+  async function nativeStep(name,method,payload={},options) {
     const result=await step(name,'combat',method,async()=>({...payload,sceneId,
-      version:nativeVersion??(nativeVersion=(await api.combat.state({sceneId})).version)}));
+      version:nativeVersion??(nativeVersion=(await api.combat.state({sceneId})).version)}),options);
     // Native commands return the accepted projection. Recovery may replay an
     // older receipt, so it must never replace a fresher authenticated revision.
     nativeVersion=Number.isInteger(result?.version)?Math.max(nativeVersion??0,result.version):undefined;
@@ -296,22 +329,53 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       .map(entry=>api.actors.sheet(entry.actor_id,sheetContext(entry)))));
     return loaded;
   }
-  async function planEffects(before,phases) {
-    const documents=new Map(), sources=new Map(),views=new Map();
-    const entries=before.combatants.slice(0,64),loaded=await loadSheets(entries);
-    for(const [index,entry]of entries.entries()) {
-      const view=loaded[index],independent=!!view.tokenId;
-      const documentKey=independent?['token',view.tokenId]:['actor',entry.actor_id];
-      sources.set(entry.id,{actorId:entry.actor_id,tokenId:entry.token_id||'',independent});
-      documents.set(JSON.stringify(documentKey),{documentKey,actorType:view.actorType||'character',
-        entry:{actor_id:entry.actor_id,token_id:independent?view.tokenId:null}});
-      views.set(JSON.stringify(documentKey),view.data);
+  /** The sheet behind each combatant: linked tokens share the actor's. */
+  function documentsOf(entries,tokenById) {
+    const documents=new Map(),documentFor=new Map();
+    for(const entry of entries) {
+      const token=entry.token_id?tokenById.get(entry.token_id):null;
+      if(entry.token_id&&(!token||token.actorId!==entry.actor_id))throw fail('not_found');
+      const independent=entry.token_id&&token.linkMode!=='linked';
+      const documentKey=independent?`token:${entry.token_id}`:`actor:${entry.actor_id}`;
+      documentFor.set(entry,documentKey);
+      if(!documents.has(documentKey))documents.set(documentKey,{...entry,token_id:independent?entry.token_id:null});
     }
+    return {documents,documentFor};
+  }
+  async function readDocuments(documents,tokenById) {
+    const actorById=new Map(actors.actors.map(actor=>[actor.id,actor]));
+    const revisions=new Map([...documents].map(([documentKey,entry])=>{
+      const actor=actorById.get(entry.actor_id),own=entry.token_id?tokenById.get(entry.token_id)?.version:actor?.sheetVersion;
+      return [documentKey,Number.isInteger(actor?.version)&&Number.isInteger(own)?`${actor.version}:${own}`:null];
+    }));
+    const missing=[...documents].filter(([documentKey])=>!revisions.get(documentKey)||sheets.get(documentKey)?.revision!==revisions.get(documentKey));
+    const loaded=await loadSheets(missing.map(([,entry])=>entry)),fresh=new Map();
+    for(const [index,[documentKey]]of missing.entries()) {
+      const view=loaded[index],revision=revisions.get(documentKey);fresh.set(documentKey,view);
+      // A sheet that moved after its revision was listed is used once, not kept.
+      if(revision&&view.version===Number(revision.split(':')[0]))sheets.set(documentKey,{revision,view});else sheets.delete(documentKey);
+    }
+    return new Map([...documents.keys()].map(documentKey=>[documentKey,fresh.get(documentKey)||sheets.get(documentKey).view]));
+  }
+  async function readTokens() {
+    const reading=earlyTokens||api.tokens.state({mapId:sceneId});earlyTokens=undefined;
+    return new Map(((await reading).tokens||[]).map(token=>[token.id,token]));
+  }
+  async function planEffects(before,phases) {
+    const sources=new Map(),plans=[],entries=before.combatants.slice(0,64),tokenById=await readTokens();
+    const {documents,documentFor}=documentsOf(entries,tokenById),views=await readDocuments(documents,tokenById);
+    for(const documentKey of sheets.keys())if(!documents.has(documentKey))sheets.delete(documentKey);
+    for(const [name,entry]of documents) {
+      const view=views.get(name);
+      plans.push({name,documentKey:entry.token_id?['token',entry.token_id]:['actor',entry.actor_id],actorType:view.actorType||'character',
+        entry:{actor_id:entry.actor_id,token_id:entry.token_id}});
+    }
+    for(const entry of entries)sources.set(entry.id,{actorId:entry.actor_id,tokenId:entry.token_id||'',independent:documentFor.get(entry).startsWith('token:')});
     const events=phases.map(phase=>({phase:phase.phase,roundBoundary:phase.roundBoundary,
       periodic:phase.periodic,...sources.get(phase.entry.id)}));
-    const eligible=[...documents.values()].filter(document=>hasCombatEffects(views.get(JSON.stringify(document.documentKey)),events.map(event=>({...event,
+    const eligible=plans.filter(document=>hasCombatEffects(views.get(document.name).data,events.map(event=>({...event,
       documentKey:document.documentKey,isCurrent:document.documentKey[0]==='token'?document.entry.token_id===event.tokenId
-        : !event.independent && document.entry.actor_id===event.actorId}))));
+        : !event.independent && document.entry.actor_id===event.actorId})))).map(({name,...document})=>document);
     return {documents:eligible,events};
   }
   async function applyEffects(name,plan) {
@@ -336,42 +400,50 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       return {data:value,changed};
     });
   }
-  async function clockedStep(name,method,payload={}) {
-    if(!['nextTurn','nextRound'].includes(method))return nativeStep(name,method,payload);
-    const result=await step(name,'combat',method,async()=>{
-      const before=nativeSnapshot?.version===nativeVersion?nativeSnapshot:await api.combat.state({sceneId}),next=copy(journal.value);
-      const stepKey=checkpointKey(name);
-      if(!next.steps.includes(stepKey))next.steps.push(stepKey);
-      next.plans[name]=await planEffects(before,combatPhases(before,method));await saveJournal(next);
-      return {...payload,sceneId,version:before.version};
-    });
-    const plan=journal.value.plans?.[name];if(!plan)throw fail('combat.missingPlan');
-    await applyEffects(name,plan);return result;
+  const clocked=method=>['nextTurn','nextRound'].includes(method);
+  async function planCommand(name,method,before) {
+    const next=copy(journal.value),stepKey=checkpointKey(name);
+    if(!next.steps.includes(stepKey))next.steps.push(stepKey);
+    next.plans[name]=await planEffects(before,combatPhases(before,method));await saveJournal(next);
   }
-  async function finish({cancelled=false,projection,compact=false}={}) {
-    const old=operation,metadata=journal;
-    await writePublic(value=>{complete(value,old,cancelled);value.operation=null;},{known:compact?publicRecord:undefined});
+  /** Returns the accepted encounter, or nothing when sheets changed after it. */
+  async function clockedStep(name,method,payload={}) {
+    if(!clocked(method))return nativeStep(name,method,payload,{final:()=>true});
+    const result=await step(name,'combat',method,async()=>{
+      const before=nativeSnapshot?.version===nativeVersion?nativeSnapshot:await api.combat.state({sceneId});
+      if(plannedVersion!==before.version)await planCommand(name,method,before);
+      plannedVersion=undefined;return {...payload,sceneId,version:before.version};
+    },{final:()=>journal.value.plans?.[name]?.documents.length===0});
+    const plan=journal.value.plans?.[name];if(!plan)throw fail('combat.missingPlan');
+    await applyEffects(name,plan);return plan.documents.length?undefined:result;
+  }
+  async function finish({cancelled=false,projection}={}) {
+    const old=operation,metadata=journal,revisions=new Map(stepRevisions);
+    await writePublic(value=>{complete(value,old,cancelled);value.operation=null;},{known:publicRecord});
     // One fresh encounter includes resource bars after every sheet write.
     if(projection?.sceneId===sceneId&&Number.isInteger(projection.version)&&Array.isArray(projection.combatants)) {
       if(!state||state.version<projection.version)state=copy(projection);
     } else state=await api.combat.state({sceneId});
     operation=null;journal=null;
-    const result=await acknowledge(intent,{compact});
+    const result=await acknowledge(intent,{compact:true});
     // Completion has committed and the intent is acknowledged. Private cleanup
     // is optional, bounded to four requests and never holds the combat controls.
     void (async()=>{
       const steps=[...new Set(metadata.value.steps)];
       for(let index=0;index<steps.length;index+=4)await Promise.all(steps.slice(index,index+4).map(async stepKey=>{
-        try {const row=await storage.user.get(stepKey);if(row)await storage.user.delete(stepKey,{expectedRevision:row.revision});}catch{/* Only cleanup remains after completion. */}
+        try {const revision=revisions.get(stepKey)??(await storage.user.get(stepKey))?.revision;if(revision)await storage.user.delete(stepKey,{expectedRevision:revision});}catch{/* Only cleanup remains after completion. */}
       }));
-      try {await storage.user.delete(`${key}.operation.${old.id}`,{expectedRevision:metadata.revision});}catch{/* A completed journal never repeats its work. */}
+      if(metadata.revision)try {await storage.user.delete(`${key}.operation.${old.id}`,{expectedRevision:metadata.revision});}catch{/* A completed journal never repeats its work. */}
     })();
     return result;
   }
   async function execute(method,payload={}) {
-    const begun=await begin(`native-${method}-${JSON.stringify(payload)}`,{method,payload});
+    const begun=await begin(`native-${method}-${JSON.stringify(payload)}`,{method,payload},undefined,{},clocked(method)?async()=>{
+      const before=nativeSnapshot;await planCommand('command',method,before);plannedVersion=before.version;
+    }:undefined);
     if(begun.completed)return acknowledge(begun.intent);
-    try {await clockedStep('command',method,intent.value.details.payload);}
+    let projection;
+    try {projection=await clockedStep('command',method,intent.value.details.payload);}
     catch(error) {
       // A native validation/permission rejection is an explicit non-acceptance,
       // e.g. Previous before any turn history. No phase has started. Transport,
@@ -382,7 +454,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       }
       throw error;
     }
-    return finish();
+    return finish({projection});
   }
   function initiativeExpression(formula,data) {
     return formula.replace(/@([a-zA-Z_][a-zA-Z0-9_.]*)/g,(_,path)=>{
@@ -403,8 +475,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       if(!authorization.is_gm)throw fail('permission_denied');
       nativeSnapshot=combat;nativeVersion=combat.version;actors=authorization;
     }
-    const before=nativeSnapshot,tokens=await api.tokens.state({mapId:sceneId});
-    const tokenById=new Map((tokens.tokens||[]).map(token=>[token.id,token]));
+    const before=nativeSnapshot,tokenById=await readTokens();
     const actorById=new Map(actors.actors.map(actor=>[actor.id,actor]));
     const players=actors.players?.map(player=>player.id)||[];
     const entries=before.combatants.slice(0,64).filter(entry=>{
@@ -413,19 +484,8 @@ export function createCombatController({api, storage, sceneId, compatibility, si
       return scope!=='npcs'||!players.some(id=>(actor?.permissions?.[id]??actor?.permissions?.default)==='owner');
     });
     if(scope==='one'&&!entries.length)throw fail('not_found');
-    // Share only fresh reads within this preparation. Independent token sheets
-    // have their own revisions, even when they point to the same actor.
-    const documents=new Map(),documentFor=new Map();
-    for(const entry of entries) {
-      const token=entry.token_id?tokenById.get(entry.token_id):null;
-      if(entry.token_id&&(!token||token.actorId!==entry.actor_id))throw fail('not_found');
-      const independent=entry.token_id&&token.linkMode!=='linked';
-      const documentKey=independent?`token:${entry.token_id}`:`actor:${entry.actor_id}`;
-      documentFor.set(entry,documentKey);
-      if(!documents.has(documentKey))documents.set(documentKey,{...entry,token_id:independent?entry.token_id:null});
-    }
-    const keys=[...documents.keys()],loaded=await loadSheets([...documents.values()]);
-    const views=new Map(keys.map((key,index)=>[key,loaded[index]]));
+    // The host checks every source revision again when it accepts the batch.
+    const {documents,documentFor}=documentsOf(entries,tokenById),views=await readDocuments(documents,tokenById);
     const targets=entries.map(entry=>{
       const view=views.get(documentFor.get(entry)),token=tokenById.get(entry.token_id);
       if(!view.canEdit)throw fail('permission_denied');
@@ -446,13 +506,13 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     const result=await step('initiative-batch','combat','rollInitiativeBatch',()=>batchInitiativePlan(scope,selected),{
       perform:(payload,requestId)=>payload.skip?{skipped:true}:api.combat.rollInitiativeBatch(payload,{requestId,signal})});
     if(Number.isInteger(result?.version))nativeVersion=Math.max(nativeVersion??0,result.version);
-    return finish({projection:result,compact:true});
+    return finish({projection:result});
   }
   async function rollInitiative(scope='all',selected) {
     if(!['all','npcs','missing','one'].includes(scope))throw fail('combat.invalidCommand');
     const begun=await begin(`initiative-${scope}-${selected?.id||''}`,{scope,selected:selected?.id||''},()=>{
       if(!state.config?.formula)throw fail('combat.manualInitiative');
-    },{initiativeTransport:typeof api.combat.rollInitiativeBatch==='function'?'native-batch-v1':'legacy-v1'});
+    },{initiativeTransport:typeof api.combat.rollInitiativeBatch==='function'?'native-batch-v1':'legacy-v1'},typeof api.combat.rollInitiativeBatch==='function'?()=>{}:undefined);
     if(begun.completed)return acknowledge(begun.intent);
     // Journals created by older hosts have no transport marker and must finish
     // their original sequence, including already accepted individual rolls.
@@ -507,10 +567,10 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     await writePublic(record=>{
       if(record.operation)throw fail('combat.operationBusy');
       record.paused=value;record.pausedEncounterId=value?state.encounterId:'';
-    });return snapshot();
+    },{known:publicRecord});return snapshot();
   }
   async function stop() {
-    await refresh();if(!actors.is_gm)throw fail('permission_denied');
+    await settling;await refresh();if(!actors.is_gm)throw fail('permission_denied');
     const stopKey=`${key}.stop`,owned=await ownerId();
     let saved=await storage.user.get(stopKey);
     if(!saved || saved.value.confirmed) {
@@ -604,6 +664,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     return confirm(saved);
   }
   async function resumePending() {
+    await settling;
     const stopped=await storage.user.get(`${key}.stop`);
     if(stopped&&!stopped.value.confirmed)return stop();
     const pending=await storage.user.get(intentKey);
@@ -614,7 +675,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     if(pending.value.kind.startsWith('initiative-'))return rollInitiative(details.scope,{id:details.selected});
     return execute(details.method,details.payload);
   }
-  return {refresh,syncPublic,snapshot,execute,rollInitiative,setResource,stop,resumePending,retry:resumePending,
+  return {refresh,project,syncPublic,snapshot,execute,rollInitiative,setResource,stop,resumePending,retry:resumePending,
     start:()=>execute('start'),next:()=>execute('nextTurn'),previous:()=>execute('previousTurn'),
     nextRound:()=>execute('nextRound'),previousRound:()=>execute('previousRound'),pause:()=>paused(true),resume:()=>paused(false)};
 }

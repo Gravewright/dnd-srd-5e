@@ -29,7 +29,8 @@ Hosts 0.2.3 e 0.3.7 usam o caminho sequencial, assim como registros iniciados
 em versões anteriores. Um lote nativo pendente exige essa capacidade para
 retomar; voltar o host nunca o converte silenciosamente em rolagens novas.
 O contrato nativo aceita até 64 entradas; lotes maiores falham de forma visível,
-sem rolar parcialmente. Não há cache de fichas entre operações.
+sem rolar parcialmente. Uma ficha lida por uma operação anterior só é
+reaproveitada enquanto o VTT informar a mesma revisão.
 
 ## Medições em navegador real
 
@@ -75,6 +76,30 @@ A iniciativa sequencial melhorou 43%; o lote nativo reduziu essa medição em ma
 87,6%. As pequenas diferenças de turno não demonstram ganho relevante. Os ajustes
 sequenciais reduziram leituras de combate de 66 para 24, de atores de 23 para
 duas e alterações na lista de filhos do tracker de 143 para 11 por operação.
+
+## Avanço de turno na 0.3.0
+
+Mesmo teste, vinte participantes de 2014, `@init` fixo, medianas de três ou
+quatro amostras por pacote na mesma máquina. `--latency 80` soma 80 ms a cada
+requisição do navegador.
+
+| Do clique até | Antes | 0.3.0 |
+| --- | ---: | ---: |
+| Próximo turno, local, mestre liberado | 1.377–1.450 ms | 433 ms |
+| Próximo turno, local, jogador vê | 1.317–1.394 ms | 379 ms |
+| Próximo turno, 80 ms, mestre liberado | 2.753 ms | 892 ms |
+| Próximo turno, 80 ms, jogador vê | 2.317 ms | 800 ms |
+| Rolar todas, local, mestre liberado | 1.515–1.673 ms | 578 ms |
+| Rolar todas, 80 ms, mestre liberado | 2.659 ms | 1.050 ms |
+| Requisições por turno | 46 | 17–18 |
+
+O primeiro turno depois de abrir a mesa ainda lê cada ficha uma vez. Os
+seguintes leem só as fichas cuja revisão mudou. A intenção, os tokens e o estado
+são lidos juntos, e gravações independentes são enviadas juntas. Um turno sem
+efeitos a aplicar registra só a conclusão pública; até ela ser gravada, uma nova
+tentativa repete o mesmo UUID. O comando aceito já traz o encontro atualizado.
+Linhas, botões e lista mantêm seus nós até o próprio conteúdo mudar, então
+rolagem, foco e retratos ficam no lugar.
 
 ## Compatibilidade sequencial e atualizações da interface
 
