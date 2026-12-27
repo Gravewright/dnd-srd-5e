@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
-from monster_actions import login  # Before the scripts folder joins the path.
+from monster_actions import Table, login  # Before the scripts folder joins the path.
 from character_sources import close_house, save_settings, settings
 from combat import start_fixture
 from review_server import default_archive, host_root
@@ -26,9 +26,16 @@ MESSAGES = json.loads((ROOT / 'locales/en.json').read_text(encoding='utf-8'))
 BOOKS = ('Amber Atlas', 'Briar Ledger', 'Cinder Codex', 'Dune Annals')
 
 
-def pack_books(output, filler=900):
+CAST = {  # The entries each invented one is renamed from, and what the character starts with.
+    '2014': {'race': 'Hill Dwarf', 'style': ('Defense', 'feature'), 'feat': 'Grappler', 'species': 'High Elf'},
+    '2024': {'race': 'Dwarf', 'style': ('Defense', 'feat'), 'feat': 'Grappler', 'species': 'Human'},
+}
+
+
+def pack_books(output, edition, filler=900):
     """One ZIP per book: a species, a background, a fighting style, a subclass, a feat and spells."""
-    srd = json.loads((ROOT / 'compendiums/2014.json').read_text(encoding='utf-8'))
+    srd = json.loads((ROOT / f'compendiums/{edition}.json').read_text(encoding='utf-8'))
+    cast = CAST[edition]
     entries = [entry for pack in srd['packs'] for entry in pack['entries']]
 
     def like(name, kind, renamed, **data):
@@ -41,15 +48,15 @@ def pack_books(output, filler=900):
 
     subclass = like('Champion', 'feature', 'Cinder Guard')
     subclass['data']['advancement'] = []
-    dune = [like('Hill Dwarf', 'race', 'Dunefolk')]
+    dune = [like(cast['race'], 'race', 'Dunefolk')]
     for index in range(filler):
         dune.append(like('Fire Bolt', 'spell', f'Dune Verse {index}', level=1 + index % 9))
     for entry in dune:  # The last book does not declare an edition.
         entry['data'].pop('rulesEdition')
     content = {
-        'Amber Atlas': [like('Hill Dwarf', 'race', 'Amberfolk'), like('Fire Bolt', 'spell', 'Amber Spark')],
-        'Briar Ledger': [like('Acolyte', 'background', 'Briar Keeper'), like('Defense', 'feature', 'Briar Stance')],
-        'Cinder Codex': [subclass, like('Grappler', 'feat', 'Cinder Resolve', prerequisiteLevel=0)],
+        'Amber Atlas': [like(cast['race'], 'race', 'Amberfolk'), like('Fire Bolt', 'spell', 'Amber Spark')],
+        'Briar Ledger': [like('Acolyte', 'background', 'Briar Keeper'), like(*cast['style'], 'Briar Stance')],
+        'Cinder Codex': [subclass, like(cast['feat'], 'feat', 'Cinder Resolve', prerequisiteLevel=0)],
         'Dune Annals': dune,
     }
     archives = []
@@ -170,20 +177,24 @@ def main():
     parser.add_argument('--archive', type=Path, default=default_archive())
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--port', type=int, default=30073)
+    parser.add_argument('--edition', choices=tuple(CAST), default='2014')
     parser.add_argument('--chromium')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     output = args.output.resolve()
-    process, log, seed = start_fixture(host_root(args.host_root, allow_current=True), output, args.archive.resolve(), args.port, pack_books(output))
-    report = {}
+    process, log, seed = start_fixture(host_root(args.host_root, allow_current=True), output, args.archive.resolve(), args.port, pack_books(output, args.edition))
+    srd, species = f'SRD {args.edition}', CAST[args.edition]['species']
+    report = {'edition': args.edition}
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(args=['--no-sandbox'], **({'executable_path': args.chromium} if args.chromium else {}))
             page = login(browser, seed, 'gm')
             page.set_default_timeout(30000)
+            if args.edition == '2024':
+                Table(page, seed, '2024', output).choose_edition()
             # Only the SRD at first: installed books wait for their box.
             _actor, builder = new_character(page, 'SRD only')
-            report['seconds with the SRD'] = builder.create('High Elf · SRD 2014', 'Acolyte · SRD 2014', 'Fighter · SRD 2014')
+            report['seconds with the SRD'] = builder.create(f'{species} · {srd}', f'Acolyte · {srd}', f'Fighter · {srd}')
             assert not any(book in label for labels in builder.offered.values() for label in labels for book in BOOKS), builder.offered
             builder.window.locator('[data-builder-cancel]').click()
             modal = tick(page, BOOKS, True)
@@ -191,16 +202,16 @@ def main():
             save_settings(modal)
             modal = settings(page)
             boxes = {row.inner_text().split('\n')[0]: row.locator('input').is_checked() for row in modal.locator('.gw5-character-source-head').all()}
-            assert boxes['SRD 2014'] and all(boxes[book] for book in BOOKS), boxes
+            assert boxes[srd] and all(boxes[book] for book in BOOKS), boxes
             report['boxes'] = boxes
             modal.locator('.gw5-close').click()
             close_house(page)
             # Every book reaches the same character.
             actor, builder = new_character(page, 'Four books')
-            wanted = ('Amber Spark · Amber Atlas', 'Briar Stance · Briar Ledger', 'Cinder Guard · Cinder Codex', 'Cinder Resolve · Cinder Codex')
-            report['seconds with four books'] = builder.create('High Elf · SRD 2014', 'Briar Keeper · Briar Ledger', 'Fighter · SRD 2014', wanted)
-            for species in ('Amberfolk · Amber Atlas', 'Dunefolk · Dune Annals'):
-                assert species in builder.offered['builderSpecies'], builder.offered['builderSpecies']
+            wanted = ('Amber Spark · Amber Atlas', 'Briar Stance · Briar Ledger', 'Cinder Guard · Cinder Codex', 'Cinder Resolve · Cinder Codex', *(('Wizard',) if args.edition == '2024' else ()))  # Magic Initiate asks for a spell list first.
+            report['seconds with four books'] = builder.create(f'{species} · {srd}', 'Briar Keeper · Briar Ledger', f'Fighter · {srd}', wanted)
+            for folk in ('Amberfolk · Amber Atlas', 'Dunefolk · Dune Annals'):
+                assert folk in builder.offered['builderSpecies'], builder.offered['builderSpecies']
             builder.apply()
             for number in (2, 3, 4):
                 builder.level(actor, number, wanted)
@@ -217,7 +228,7 @@ def main():
             save_settings(modal)
             close_house(page)
             _actor, builder = new_character(page, 'Three books')
-            builder.create('High Elf · SRD 2014', 'Acolyte · SRD 2014', 'Fighter · SRD 2014')
+            builder.create(f'{species} · {srd}', f'Acolyte · {srd}', f'Fighter · {srd}', wanted)
             assert offers(builder, wanted[0]) and not offers(builder, wanted[1]), builder.offered
             assert not page.errors, page.errors
             browser.close()
