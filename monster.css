@@ -41,7 +41,8 @@
 .gw5-sheet .gw5-monster-defense-wide .gw5-monster-fact-value{font-size:13px;white-space:pre-wrap;}
 .gw5-sheet .gw5-monster :is(.gw5-monster-attacks,.gw5-monster-features)>.gw5-list{gap:var(--space-1);}
 .gw5-sheet .gw5-monster .gw5-item{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-2);margin:var(--space-0);padding:var(--space-2) var(--space-2);border:1px solid #a68b4d40;border-radius:var(--radius-sm);background:#14221b42;}
-.gw5-sheet .gw5-monster .gw5-weapons .gw5-collection-head,.gw5-sheet .gw5-monster .gw5-weapon-row{display:grid;grid-template-columns:minmax(0,1fr) 44px 70px 60px 116px;}
+.gw5-sheet .gw5-monster .gw5-weapons .gw5-collection-head,.gw5-sheet .gw5-monster .gw5-weapon-row{display:grid;grid-template-columns:minmax(0,1fr) 44px 92px 74px 158px;}
+.gw5-sheet .gw5-monster .gw5-weapon-row>.gw5-item-actions{width:auto;}
 .gw5-sheet .gw5-monster .gw5-item>strong{flex:1 1 120px;color:#e6dcc0;font-size:14px;}
 .gw5-sheet .gw5-monster .gw5-item .gw5-item-detail{color:#aab6a3;font-size:12px;}
 .gw5-sheet .gw5-monster .gw5-item-actions{display:flex;flex-wrap:nowrap;gap:var(--space-1);margin-left:auto;}
@@ -49,6 +50,21 @@
 .gw5-sheet .gw5-monster .gw5-item-actions .gw5-icon{width:17px;height:17px;}
 .gw5-sheet .gw5-monster .gw5-item-description{flex-basis:100%;margin:var(--space-0);color:#aab6a3;font:13px/1.5 Georgia,serif;white-space:pre-wrap;}
 .gw5-sheet .gw5-monster .gw5-empty{margin:var(--space-0);padding:var(--space-1) var(--space-0);color:#8f9a8c;font-size:12px;}
+.gw5-sheet .gw5-monster-actions{display:grid;gap:var(--space-2);min-width:0;margin-top:var(--space-2);}
+.gw5-sheet .gw5-monster-actions-tools{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:var(--space-2);}
+.gw5-sheet .gw5-monster-action-group{display:grid;gap:var(--space-1);}
+.gw5-sheet .gw5-monster-action-group>h4{margin:var(--space-0);color:#dcc895;font:15px/1.4 Georgia,serif;}
+.gw5-sheet .gw5-monster .gw5-monster-action{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-2);}
+.gw5-sheet .gw5-monster-action-text{flex:1 1 170px;min-width:0;}
+.gw5-sheet .gw5-monster-action-text>summary{color:#e6dcc0;font:600 14px/1.4 system-ui,sans-serif;cursor:pointer;overflow-wrap:anywhere;}
+.gw5-sheet .gw5-monster-action-text>.gw5-item-description{margin-top:var(--space-1);}
+.gw5-sheet .gw5-monster-action-limits{flex:none;max-width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-2);}
+.gw5-sheet .gw5-monster .gw5-item-actions .gw5-monster-action-use,.gw5-sheet .gw5-monster .gw5-item-actions .gw5-monster-recharge,.gw5-sheet .gw5-monster .gw5-item-actions .gw5-use-action{flex:none;width:auto;padding:var(--space-1) var(--space-2);border:1px solid #a68b4d80;font-size:12px;white-space:nowrap;}
+.gw5-sheet .gw5-monster .gw5-monster-action-limits .gw5-item-detail{white-space:nowrap;}
+.gw5-sheet .gw5-monster .gw5-monster-recharge{min-height:27px;padding:var(--space-1) var(--space-2);font-size:12px;}
+.gw5-sheet .gw5-monster .gw5-monster-recharge[aria-pressed=false]{opacity:.62;text-decoration:line-through;}
+.gw5-sheet .gw5-monster-action-limits .gw5-field{display:flex;align-items:center;gap:var(--space-1);font-size:12px;}
+.gw5-sheet .gw5-monster-action-limits .gw5-field input{width:52px;}
 .gw5-sheet .gw5-monster-prose{display:block;min-width:0;padding:var(--space-2) var(--space-2);border:1px solid #a68b4d40;background:linear-gradient(120deg,#28352221,#07111366);}
 .gw5-sheet .gw5-monster-prose>summary{position:relative;min-height:26px;padding-right:var(--space-8);color:#dcc895;font:16px/1.5 Georgia,serif;cursor:pointer;}
 .gw5-sheet .gw5-monster-prose>summary>button{position:absolute;right:0;top:0;width:26px;min-height:26px;padding:var(--space-1);border-color:transparent;background:transparent;}

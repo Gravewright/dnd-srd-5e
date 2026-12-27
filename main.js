@@ -7,6 +7,7 @@ import {createLegacyCompatibility} from './legacy.js';
 import {openLegacyMigration} from './legacy-ui.js';
 import {mountEffectPresets} from './effect-presets-ui.js';
 import {createActivityUI} from './activity-ui.js';
+import {createMonsterActions} from './monster-actions-ui.js';
 import {createActorUpdates} from './sheet-updates.js';
 import {createCharacterSources,mergeCharacterRules,SRD_SOURCE_EDITIONS} from './character-sources.js';
 import {mountDeathMarkers} from './death-marker.js';
@@ -23,6 +24,7 @@ export default {
     context.i18n.register(locales);context.styles.use('styles.css');context.styles.use('monster.css');context.styles.use('tracker.css');
     system={schemas,layouts,actions,listeners:new Set(),chatRolls:createChatRolls(),t:(key,args)=>context.i18n.t(key,args)};
     system.activityUI=createActivityUI(context,system,openModal);
+    system.monsterActions=createMonsterActions(context,system,system.activityUI);
     system.actorUpdates=createActorUpdates(context.api,context.signal);
     system.compatibility=createLegacyCompatibility(context);
     await system.compatibility.refresh().catch(error=>{if(context.signal.aborted||error.code==='cancelled')throw error;});

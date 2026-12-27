@@ -1,5 +1,6 @@
 import {get,numeric,DAMAGE_TYPES,CONDITIONS,legendaryUses,setInLair} from './rules.js';
 import {icon} from './icons.js';
+import {renderMonsterActions} from './monster-actions-ui.js';
 
 const element=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
 
@@ -112,11 +113,13 @@ export function renderMonster(env){
 
   function prose(entry,label){
     used.add(entry);const box=element(doc,'details','gw5-monster-prose'),summary=element(doc,'summary'),heading=element(doc,'span','',t(label));
-    box.open=!!String(get(env.draft(),entry.path,'')).trim();summary.append(heading);
+    // The buttons above already carry this text, one action at a time.
+    box.open=!!String(get(env.draft(),entry.path,'')).trim()&&!(env.draft().monsterActions?.length&&['sheet.actions_text','sheet.legendary'].includes(entry.path));summary.append(heading);
     const edit=iconButton(t('editSection',{section:t(label)}),'pencil',()=>openEditor(t(label),[entry]),!env.view().canEdit);edit.dataset.gw5MonsterEdit=entry.path;edit.addEventListener('click',event=>event.stopPropagation());summary.append(edit);box.append(summary);
     const text=element(doc,'div','gw5-monster-prose-text');readers.push({path:entry.path,value:text});box.append(text);return box;
   }
   const attacks=section('dnd5e.ui.ataques','gw5-monster-attacks'),attackList=find('sheet.attacks');if(attackList)attacks.append(render(attackList));
+  attacks.append(renderMonsterActions({...env,pips,chooser,damageTypes:DAMAGE_TYPES.map(id=>[id,named('damageType',id)])}));
   const actionsText=find('sheet.actions_text');if(actionsText)attacks.append(prose(actionsText,'monsterActions'));play.append(attacks);
   const features=section('dnd5e.ui.caracteristicas','gw5-monster-features'),featureList=find('sheet.features');if(featureList)features.append(render(featureList));
   const traits=find('sheet.traits');if(traits)features.append(prose(traits,'monsterTraits'));play.append(features);

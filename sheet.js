@@ -1,5 +1,5 @@
 import {selectedEdition,matchesEdition,requireEdition} from './edition.js';
-import {ABILITIES,SKILLS,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,heal,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,weaponBonuses,spellRollKind,hitDicePools,automaticFailure} from './rules.js';
+import {ABILITIES,SKILLS,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,heal,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,weaponBonuses,spellRollKind,hitDicePools,automaticFailure,legendaryUses} from './rules.js';
 import {rollResult,rollOutcome,heroicDice,heroicReroll} from './automation.js';
 import {createAutomationUI} from './automation-ui.js';
 import {openEffectPresets} from './effect-presets-ui.js';
@@ -12,6 +12,7 @@ import {chooseAdvancement} from './advancement-ui.js';
 import {removeAdvancement,syncAdvancementLevel} from './advancement.js';
 import {createSheetRefresh} from './sheet-updates.js';
 import {isCharacterFieldEditable,canRemoveCharacterItem} from './character-policy.js';
+import {rechargeToggle} from './monster-actions-ui.js';
 import {openCharacterBuilder,openLevelUp,canCreateCharacter} from './character-builder-ui.js';
 
 const SIZE_KEYS={tiny:'sizeTiny',small:'sizeSmall',medium:'sizeMedium',large:'sizeLarge',huge:'sizeHuge',gargantuan:'sizeGargantuan'};
@@ -88,7 +89,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     shell.querySelectorAll('[data-gw5-effective-ability]').forEach(out=>{const ability=out.dataset.gw5EffectiveAbility;out.hidden=get(draft,`abilities.${ability}.score`)===get(draft,`abilities.${ability}.effectiveScore`);out.parentElement.classList.toggle('gw5-ability-base',!out.hidden);});
     shell.querySelectorAll('.gw5-hp-meter').forEach(meter=>{meter.max=Math.max(1,numeric(draft.bars?.bar_1?.max));meter.value=Math.max(0,numeric(draft.bars?.bar_1?.value));});
     shell.querySelectorAll('.gw5-portrait').forEach(image=>{image.style.objectPosition=portraitPosition();});
-    shell.querySelectorAll('[data-gw5-weapon-stat]').forEach(output=>{const entry=[...(draft.weapons||[]),...(draft.attacks||[])].find(item=>item.id===output.dataset.entryId);if(!entry)return;const bonus=weaponBonuses(draft,entry);output.textContent=output.dataset.gw5WeaponStat==='attack'?signed(bonus.attackBonus):(entry.data?.damage||'—')+(bonus.damageBonus?' '+signed(bonus.damageBonus):'');});
+    shell.querySelectorAll('[data-gw5-weapon-stat]').forEach(output=>{const entry=[...(draft.weapons||[]),...(draft.attacks||[])].find(item=>item.id===output.dataset.entryId);if(!entry)return;const bonus=weaponBonuses(draft,entry);output.textContent=output.dataset.gw5WeaponStat==='attack'?signed(bonus.attackBonus):damageText(entry,bonus);});
   }
   async function drain() {
     if(!editionAvailable){if(saved!==changes)throw Object.assign(Error('source_edition_mismatch'),{code:'source_edition_mismatch'});return;}
@@ -121,6 +122,8 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   }
   root.closest('.gw-window,.item-sheet,.gw5-combat-sheet')?.addEventListener('gravewright:sheet-flush',event=>event.detail.waitUntil(flushAll().catch(e=>{error(e);throw e;})),{signal});
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  // A stat block attack may deal more than one damage type; the first one is the editable field.
+  const damageText=(entry,bonus)=>[(entry.data?.damage||'')+(entry.data?.damage&&bonus.damageBonus?' '+signed(bonus.damageBonus):''),...(entry.data?.activities?.[0]?.parts||[]).slice(1).map(part=>part.formula)].filter(Boolean).join(' + ')||'—';
   function managedModal(title,opener=actionSource||doc.activeElement){
     const entryId=opener?.closest('[data-entry-id]')?.dataset.entryId;
     const option=opener?.dataset.gw5Options,label=opener?.getAttribute('aria-label')||opener?.textContent;
@@ -316,6 +319,13 @@ export async function mountSheet(block, system, isItem=false, initialView) {
               if(stateful){const keep=button(t('keepRoll'),async()=>{await finish();show();});keep.dataset.keepRoll='';controls.append(keep);}
             }
           }
+          if(type==='monster'&&actionId.startsWith('roll.save')||ability&&type==='monster'&&options.kind==='save'){
+            const uses=legendaryUses(draft,'resistance').value;
+            if(uses>0&&outcome!=='success'){const resist=button(t('monsterUseResistance',{count:uses}),async()=>{
+              const left=legendaryUses(draft,'resistance');if(left.value<1)return;
+              changed('sheet.'+left.current,left.value-1);await flush();render();resist.replaceWith(element(doc,'strong','gw5-chat-outcome',`${t('success')} · ${t('monsterLegendaryResistance')}`));
+            },!view.canEdit);resist.dataset.gw5Resistance='';controls.append(resist);}
+          }
           if(kind&&!item?.data?.formulaProfile?.manual)automation.applyResult(controls,{kind,total:parsed.total,damageType:item?.data?.damage_type,critical:options.critical,beforeApply:async()=>{locked=true;await finish();controls.querySelectorAll('select,[data-heroic-reroll]').forEach(control=>{control.disabled=true;control.dataset.gw5RollLocked='true';});}});
           if(controls.childElementCount)system.chatRolls.add(nativeMessage.id,controls,signal);
         };
@@ -389,14 +399,15 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         const prep=element(doc,'label','gw5-checkbox',t('prepared')),input=element(doc,'input');input.type='checkbox';input.checked=!!entry.prepared;input.disabled=!view.canEdit;
         input.onchange=()=>updateEntry(entry.id,item=>item.prepared=input.checked);prep.append(input);row.append(prep);
       }
-      if(weapons){const bonus=weaponBonuses(draft,entry),attack=element(doc,'span','gw5-item-detail',signed(bonus.attackBonus)),dmg=element(doc,'span','gw5-item-detail',(entry.data?.damage||'—')+(bonus.damageBonus?' '+signed(bonus.damageBonus):''));attack.dataset.gw5WeaponStat='attack';dmg.dataset.gw5WeaponStat='damage';attack.dataset.entryId=dmg.dataset.entryId=entry.id;row.append(attack,dmg,element(doc,'span','gw5-item-detail gw5-weapon-range',entry.data?.range||'—'));}
+      if(weapons){const bonus=weaponBonuses(draft,entry),attack=element(doc,'span','gw5-item-detail',signed(bonus.attackBonus)),dmg=element(doc,'span','gw5-item-detail',damageText(entry,bonus));attack.dataset.gw5WeaponStat='attack';dmg.dataset.gw5WeaponStat='damage';attack.dataset.entryId=dmg.dataset.entryId=entry.id;row.append(attack,dmg,element(doc,'span','gw5-item-detail gw5-weapon-range',entry.data?.range||'—'));}
       else for(const column of (node.columns||[]).slice(1)) {if(node.path==='sheet.features'&&column.path==='type')continue;const value=get(entry,column.path,'');if(value!=='')row.append(element(doc,'span','gw5-item-detail',`${t(column.labelKey)}: ${value}`));}
       for(const action of node.row?.actions||[]) {
         if(action.type==='removeAction'&&(!compendiumOnly||canRemoveCharacterItem(draft,node.path,entry.id)))controls.append(iconButton(t(action.labelKey),'trash',()=>removeEntry(node.path,entry.id),!canEdit));
-        else if(action.type==='itemAction')controls.append(iconButton(t(action.labelKey),action.action.includes('damage')?'dice':'target',()=>roll(action.action,entry),!view.canEdit));
+        else if(action.type==='itemAction'&&!(action.action.includes('damage')&&entry.data?.activities?.[0]?.attack&&entry.data.activities[0].parts?.length!==1))controls.append(iconButton(t(action.labelKey),action.action.includes('damage')?'dice':'target',()=>roll(action.action,entry),!view.canEdit));
       }
-      if(['sheet.weapons','sheet.attacks','sheet.spells','sheet.inventory','sheet.equipment','sheet.features'].includes(node.path))controls.prepend(button(t('useActivity'),()=>useActivity(node.path,entry),!view.canEdit));
+      if(['sheet.weapons','sheet.attacks','sheet.spells','sheet.inventory','sheet.equipment','sheet.features'].includes(node.path)){const use=button(t('useActivity'),()=>useActivity(node.path,entry),!view.canEdit);use.classList.add('gw5-use-action');controls.prepend(use);}
       if(!compendiumOnly)controls.prepend(iconButton(t('edit'),'pencil',()=>editEmbedded(latest().find(item=>item.id===entry.id),(updated,path,value)=>updateEntry(entry.id,item=>{if(path==='core.name')item.name=String(value);else {item.data=structuredClone(updated.data);if(path.startsWith('sheet.duration.'))delete item.duration;}})),!canEdit));
+      if(node.path==='sheet.attacks'&&entry.data?.rechargeRoll)controls.prepend(rechargeToggle({doc,t,button,view:()=>view},entry,ready=>{updateEntry(entry.id,item=>{item.data.rechargeRoll.ready=ready;});render();}));
       if(node.path==='sheet.effects'&&context.tokenId)controls.append(button(t('applyCondition'),async()=>{
         await flush();await api.tokens.addCondition({sceneId:context.sceneId,tokenIds:[context.tokenId],label:entry.name,description:entry.data?.description||'',kind:entry.data?.category==='buff'?'positive':'negative',visibility:'everyone'});
       },!canEdit));
@@ -608,7 +619,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         const notes=element(doc,'section','gw5-section gw5-quick-notes');notes.append(element(doc,'h3','',t('quickNotes')),field({type:'textArea',path:'sheet.notes',labelKey:'quickNotes'}));bottom.append(notes);play.append(bottom);
         const additional=element(doc,'details','gw5-additional');additional.append(element(doc,'summary','',t('moreResources')));
         for(const variant of ['vitals','equipment'])additional.append(node(entries.find(n=>n.variant===variant)));play.append(additional);content.append(play);
-      }else if(tab==='main'&&type==='monster'){content.classList.add('gw5-monster-body');content.append(renderMonster({doc,t,node,field,button,iconButton,resource,layout,sortSkills:entries=>sortSkillEntries(entries,t,api.i18n.locale),draft:()=>draft,view:()=>view,edition:()=>edition,roll,changed,flush,openModal:managedModal,saveIndicator,onUpdate:render,sizeLabel}));}
+      }else if(tab==='main'&&type==='monster'){content.classList.add('gw5-monster-body');content.append(renderMonster({doc,t,node,field,button,iconButton,resource,layout,sortSkills:entries=>sortSkillEntries(entries,t,api.i18n.locale),draft:()=>draft,view:()=>view,edition:()=>edition,roll,changed,flush,openModal:managedModal,saveIndicator,onUpdate:render,sizeLabel,runAction,addFromCompendium:context.role==='gm'?addCompendiumActions:null}));}
       else content.append(...renderTab(tab,entries));
       shell.append(content);
     }else {draft.rulesEdition??=edition;shell.append(itemEditor({doc,t,canEdit:view.canEdit,locale:api.i18n.locale,layout,type,field,button,modifiers,resource,changed,data:()=>draft,name:()=>name,edition:()=>edition,state:itemState}));}
@@ -652,7 +663,30 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     })().catch(error);
   }
   async function useActivity(path,item){await refreshEdition();if(!editionAvailable)return;requireEdition(item?.data,edition);await flush();const maps=context.sceneId?null:await api.maps.state();return system.activityUI.open({doc,source:{actorId:context.actorId,tokenId:context.tokenId||null,sceneId:context.sceneId||maps?.navigatingMapId||maps?.activeMapId},collection:path.replace(/^sheet\./,''),item});}
-  const renderTab=createTabs({doc,t,field,node,button,iconButton,signal,api,context,compendiumOnly,roll,useActivity,cast:automation.cast,editEmbedded,flush,changed,error,dropError,removeEntry,advanceClass,advancementParent,openModal:managedModal,layout,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,edition:()=>edition});
+  const actionSourceOf=async()=>system.activityUI.context({actorId:context.actorId,tokenId:context.tokenId||null,sceneId:context.sceneId||null});
+  const actionError=cause=>{if(signal.aborted)return;notice.textContent=t(cause?.code&&api.i18n.has(cause.code)?cause.code:'activityError');notice.hidden=false;};
+  async function runAction(kind,item){
+    try{
+      await refreshEdition();if(!editionAvailable)return;await flush();
+      const args={doc,source:await actionSourceOf(),item:get(draft,'sheet.monsterActions',[]).find(row=>row.id===item.id)};
+      if(kind==='sequence')await system.monsterActions.openSequence(args);else if(kind==='casting')await system.monsterActions.openCasting(args);
+      else await system.activityUI.open({...args,collection:'monsterActions',direct:true});
+    }catch(cause){actionError(cause);}
+  }
+  async function addCompendiumActions(){
+    try{
+      await refreshEdition();if(!editionAvailable)return;await flush();
+      const next=structuredClone(draft),added=await system.monsterActions.addFromCompendium(next,name);if(signal.aborted)return;
+      if(added.length){draft=derive(next,type,schema,edition);mark();await flush();render();}
+      notice.textContent=added.length?t(added.length===1?'monsterActionsAddedOne':'monsterActionsAdded',{count:added.length,names:added.join(', ')}):t('monsterActionsNone');notice.hidden=false;
+    }catch(cause){actionError(cause);}
+  }
+  async function repeatSave(entry){
+    try{await flush();const result=await system.activityUI.controller.repeat(await actionSourceOf(),entry.data.conditionGroup);
+      notice.textContent=`${entry.name} · ${t(result.success?'success':'failure')}${result.total===null?'':` · ${result.total} / ${result.dc}`}`;notice.hidden=false;updates?.invalidate?.();
+    }catch(cause){actionError(cause);}
+  }
+  const renderTab=createTabs({doc,t,field,node,button,iconButton,signal,api,context,compendiumOnly,roll,useActivity,repeatSave,cast:automation.cast,editEmbedded,flush,changed,error,dropError,removeEntry,advanceClass,advancementParent,openModal:managedModal,layout,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,edition:()=>edition});
   if(!isItem){
     const destination=item=>itemDestination(layout,item,{edition,role:context.role,canEdit:view.canEdit});
     const surface=root.closest('.gw-window')||root;
