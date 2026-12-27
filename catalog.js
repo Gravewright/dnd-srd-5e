@@ -31,6 +31,11 @@ function readItems(result,ids){
   return items;
 }
 
+/** Loaded documents by ID, with the book each one came from. */
+class SourcedCatalog extends Map{
+  constructor(documents,index){super(documents);this.source=id=>index.get(id)?.source;}
+}
+
 // Reuse authorized documents within this table/module lifetime. Index updates
 // invalidate both cached documents and in-flight reads when visible grants change.
 export function createCatalog(api,systemId='gravewright.5e-srd',{sources}={}){
@@ -50,7 +55,7 @@ export function createCatalog(api,systemId='gravewright.5e-srd',{sources}={}){
     if(sources){await sources.refresh();update(sources.state);}else await ensureState();
     const sourceGeneration=sources?.generation;
     if(sources&&options.operation!=='remove'&&(!options.item?.id||!index.has(options.item.id)))throw Object.assign(Error('source_unavailable'),{code:'source_unavailable'});
-    const revision=generation,catalog=new Map(documents);
+    const revision=generation,catalog=new SourcedCatalog(documents,index);
     for(;;){
       const selection=selectDependencies({...options,catalog,index});
       if(sources&&options.operation!=='remove'&&selection.roots.some(root=>!index.has(root.id)))throw Object.assign(Error('source_unavailable'),{code:'source_unavailable'});

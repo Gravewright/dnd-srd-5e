@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 from i18n import CATALOGS, MODULE, native, set_language
 
 SYSTEM = 'gravewright.5e-srd'
-SRD_EDITIONS = dict(re.findall(r"'(native:[a-f0-9-]+)':'(2014|2024)'", (MODULE / 'character-sources.js').read_text()))
+SRD_EDITIONS = dict(re.findall(r"'(native:[a-f0-9-]+)':'(2014|2024)'", (MODULE / 'content-sources.js').read_text()))
 SRD_IDS = list(SRD_EDITIONS)
 
 

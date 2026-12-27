@@ -57,7 +57,7 @@ def configure_environment(root,fixture,port):
     sys.path.insert(0,str(root))
 
 
-def create_fixture(root,fixture,archive,translator_archive=None,content_archive=None):
+def create_fixture(root,fixture,archive,translator_archive=None,content_archives=()):
     from zipfile import ZipFile
     from jsonschema.validators import validator_for
     schema=json.loads((root/'gravewright/modules/contracts/schemas/manifest.json').read_text(encoding='utf-8'))
@@ -112,7 +112,7 @@ def create_fixture(root,fixture,archive,translator_archive=None,content_archive=
         selected.modules={**selected.modules,translator['id']:translator['version']}
         selected.save(update_fields=['modules'])
     content=None
-    if content_archive:
+    for content_archive in content_archives:
         content=host().install_local(content_archive.read_bytes(),expected_type='module')
         selected=ModuleSet.objects.get(campaign=campaign)
         selected.modules={**selected.modules,content['id']:content['version']}
@@ -131,7 +131,7 @@ def main():
     parser.add_argument('--allow-current-host',action='store_true',help='Opt in to testing the explicitly selected current host.')
     parser.add_argument('--archive',type=Path,default=default_archive())
     parser.add_argument('--translator-archive',type=Path,help='Optional official Translator ZIP for native locale preferences.')
-    parser.add_argument('--content-archive',type=Path,help='Optional private content ZIP, installed only in this disposable fixture.')
+    parser.add_argument('--content-archive',type=Path,action='append',default=[],help='Optional content ZIP, installed only in this disposable fixture; repeat it for several books.')
     parser.add_argument('--fixture',type=Path)
     parser.add_argument('--seed',type=Path)
     parser.add_argument('--port',type=int,default=30029)
@@ -144,7 +144,7 @@ def main():
     if not archive.is_file():raise RuntimeError(f'Build the DnD archive first: {archive}')
     port=available_port(args.port)
     configure_environment(root,fixture,port)
-    seed=create_fixture(root,fixture,archive,args.translator_archive.resolve() if args.translator_archive else None,args.content_archive.resolve() if args.content_archive else None)
+    seed=create_fixture(root,fixture,archive,args.translator_archive.resolve() if args.translator_archive else None,[path.resolve() for path in args.content_archive])
     seed['base']=f'http://127.0.0.1:{port}'
     seed_file=(args.seed or fixture/'seed.json').resolve()
     seed_file.parent.mkdir(parents=True,exist_ok=True)

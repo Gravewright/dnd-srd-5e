@@ -1,5 +1,6 @@
 import {planAdvancement} from './advancement.js';
 import {createHitPointRoll} from './hp-choice.js';
+import {sourceName} from './content-sources.js';
 
 const ABILITY_LABELS={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
 const SKILL_IDS=['acrobatics','animal_handling','arcana','athletics','deception','history','insight','intimidation','investigation','medicine','nature','perception','performance','persuasion','religion','sleight_of_hand','stealth','survival'];
@@ -27,7 +28,7 @@ function optionLabel(option,choice,t){
   if(['dr','di','dv'].includes(parts[0])&&DAMAGE_IDS.has(id))return t('damageType'+capitalized(id));
   if(parts[0]==='ci'&&CONDITION_IDS.has(id))return t(id==='exhaustion'?'exhaustion':'condition'+capitalized(id));
   if(choice.kind==='SpellList'&&['bard','cleric','druid','paladin','ranger','sorcerer','warlock','wizard'].includes(id))return t('advancement.class.'+id);
-  return fallback;
+  return option.source?`${fallback} · ${sourceName(option.source,t)}`:fallback;
 }
 function choiceTitle(choice,t){
   const original=choice.title||'',known=GENERIC_TITLES[original.trim().toLowerCase()];

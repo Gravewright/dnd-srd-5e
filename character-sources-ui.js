@@ -1,3 +1,5 @@
+import {packSource} from './content-sources.js';
+
 const byText=(a,b)=>a.localeCompare(b);
 
 /**
@@ -11,7 +13,7 @@ export function characterSourceGroups(packs,srdEditions){
   for(const pack of packs){
     const parts=String(pack.name).split(' / '),label=pack.label||parts.slice(1).join(' / ')||pack.name;let group;
     if(Object.hasOwn(srdEditions,pack.id)){groups.find(row=>row.edition===srdEditions[pack.id]).packs.push({id:pack.id,label});continue;}
-    if(pack.locked){const name=pack.folder?.[0]||parts[0];if(!modules.has(name))modules.set(name,{kind:'module',edition:pack.variant||'',name,packs:[],ids:[]});group=modules.get(name);if(group.edition!==(pack.variant||''))group.edition='';}
+    if(pack.locked){const {name}=packSource(pack);if(!modules.has(name))modules.set(name,{kind:'module',edition:pack.variant||'',name,packs:[],ids:[]});group=modules.get(name);if(group.edition!==(pack.variant||''))group.edition='';}
     else group=table;
     group.packs.push({id:pack.id,label:pack.locked?label:pack.name});group.ids.push(pack.id);
   }

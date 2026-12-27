@@ -29,14 +29,14 @@ def fingerprint(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
-def start_fixture(root,output,archive,port):
+def start_fixture(root,output,archive,port,content=()):
     seed_file=output/'seed.json'
     log=(output/'server.log').open('w',encoding='utf-8')
     workspace=next(parent for parent in MODULE.parents if (parent/'manage.py').is_file())
     fixture=workspace/'data'/f'dc-{secrets.token_hex(4)}'
     process=subprocess.Popen([sys.executable,'-B','-X','utf8',str(Path(__file__).with_name('review_server.py')),
         '--host-root',str(root),'--allow-current-host','--archive',str(archive),'--fixture',str(fixture),
-        '--seed',str(seed_file),'--port',str(port)],cwd=output,stdout=log,stderr=log,
+        '--seed',str(seed_file),'--port',str(port),*(part for book in content for part in ('--content-archive',str(book)))],cwd=output,stdout=log,stderr=log,
         env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','PYTHON_DOTENV_DISABLED':'1'})
     localhost=build_opener(ProxyHandler({}))
     try:

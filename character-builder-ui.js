@@ -1,4 +1,5 @@
 import {ABILITIES} from './rules.js';
+import {sourceName} from './content-sources.js';
 import {chooseAdvancement} from './advancement-ui.js';
 import {canCreateCharacter,createCharacterBuildSession,characterClasses,levelUpStatus,planCharacterLevelUp} from './character-builder.js';
 import {createAbilityEditor,ABILITY_ERRORS} from './character-abilities-ui.js';
@@ -35,7 +36,7 @@ function openBuilder({doc,t,modal,draft,edition=draft.rulesEdition||'2014',sourc
       for(const [value,text] of values){const option=node(doc,'option','',text);option.value=value;select.append(option);}
       label.append(select);form.append(label);return select;
     }
-    function entryLabel(entry){return entry.packName?`${entry.name} · ${entry.packName}`:entry.name;}
+    function entryLabel(entry){return entry.source?`${entry.name} · ${sourceName(entry.source,t)}`:entry.packName?`${entry.name} · ${entry.packName}`:entry.name;}
     function review(){
       body.replaceChildren(node(doc,'h3','',t('builderReview')));form=undefined;
       const summary=node(doc,'dl','gw5-builder-summary');

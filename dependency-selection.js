@@ -1,5 +1,7 @@
 // Select table-readable compendium documents needed by the advancement planner.
 // This module performs no reads, makes no choices, and never mutates its inputs.
+import {openChoiceTypes,packSource} from './content-sources.js';
+
 const TYPES=new Set(['weapon','armor','equipment','consumable','spell','feat','feature','race','background','class','effect']);
 const list=value=>Array.isArray(value)?value:[];
 const entries=value=>value instanceof Map?[...value.entries()]:Object.entries(value||{});
@@ -11,8 +13,9 @@ export function dependencyIndex(packs,systemId='gravewright.5e-srd'){
   const index=new Map();
   for(const pack of list(packs)){
     if(typeof pack?.id!=='string'||!pack.id||pack.systemId!==systemId)continue;
+    const source=packSource(pack);
     for(const item of list(pack.entries))if(item?.kind==='item'&&typeof item.id==='string'&&item.id){
-      index.set(item.id,{...item,packId:pack.id});
+      index.set(item.id,{...item,packId:pack.id,source});
     }
   }
   return index;
@@ -56,6 +59,11 @@ export function selectDependencies({item,draft={},catalog=new Map(),index=new Ma
       else if(type==='all'||summary?.type===type||!TYPES.has(summary?.type))request(id);
     }
   };
+  // Every document of a type from the other books; the author's own list already covers its book.
+  const others=(type,own)=>{
+    const key=type+'@'+own;if(!own||categories.has(key))return;categories.add(key);
+    for(const [id,summary] of summaries)if(summary?.type===type&&summary.source?.key&&summary.source.key!==own)request(id);
+  };
   for(let cursor=0;cursor<queue.length;cursor++){
     const id=queue[cursor];if(visited.has(id))continue;visited.add(id);
     const document=available.get(id);if(!document||typeof document!=='object')continue;
@@ -63,9 +71,9 @@ export function selectDependencies({item,draft={},catalog=new Map(),index=new Ma
     for(const row of rows){
       if(!row||typeof row!=='object')continue;const config=row.configuration||{};
       if(row.type==='ItemGrant')for(const ref of list(config.items))request(ref);
-      else if(row.type==='ItemChoice')for(const ref of list(config.pool))request(ref);
+      else if(row.type==='ItemChoice'){for(const ref of list(config.pool))request(ref);for(const type of openChoiceTypes(config))others(type,summaries.get(id)?.source?.key);}
       else if(row.type==='Subclass'){
-        const declared=list(config.pool);if(declared.length)for(const ref of declared)request(ref);
+        const declared=list(config.pool);if(declared.length){for(const ref of declared)request(ref);for(const type of ['feature','class'])others(type,summaries.get(id)?.source?.key);}
         // The planner's subclass predicate is independent of item.type.
         else category('all');
       }else if(row.type==='Trait'){

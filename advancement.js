@@ -1,5 +1,7 @@
 // Original, portable character advancement. Plans never mutate actor or catalogue data.
 import {ABILITIES,SKILLS,get,set,mod,effectiveAbilityScore,evaluateUsesProfile} from './rules.js';
+import {matchesEdition} from './edition.js';
+import {fitsOpenChoice,openChoiceTypes} from './content-sources.js';
 
 const COLLECTIONS={weapon:'weapons',armor:'inventory',equipment:'inventory',consumable:'inventory',spell:'spells',feat:'features',feature:'features',race:'features',background:'features',class:'features',effect:'effects'};
 const ARMOR={lgt:'light',med:'medium',hvy:'heavy',shl:'shield',light:'light',medium:'medium',heavy:'heavy',shield:'shield'};
@@ -131,7 +133,7 @@ function expandTraits(pool,edition,catalog){
       const instruments=['bagpipes','drum','dulcimer','flute','horn','lute','lyre','panflute','shawm','viol'],games=['dice','dragonchess','card','threeDragonAnte'];
       const values=value.includes(':art:')?TOOLS.slice(0,17):value.includes(':music:')?instruments:value.includes(':game:')?games:[...TOOLS,...instruments,...games];result.push(...values.map(id=>'tool:'+id));
     }else if(prefix==='weapon'){
-      const weapons=[...(catalog instanceof Map?catalog.values():Object.values(catalog||{}))].filter(item=>item.type==='weapon'&&item.data?.baseWeapon&&item.data.rulesEdition===edition);
+      const weapons=[...(catalog instanceof Map?catalog.values():Object.values(catalog||{}))].filter(item=>item.type==='weapon'&&item.data?.baseWeapon&&matchesEdition(item.data,edition));
       const group=value.includes(':sim:')||value.includes(':simple:')?'simple':value.includes(':mar:')||value.includes(':martial:')?'martial':null;
       result.push(...weapons.filter(item=>!group||item.data.weaponGroup===group).map(item=>`weapon:${item.data.weaponGroup}:${item.data.baseWeapon}`));
     }
@@ -224,7 +226,7 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
     const owned=['features','spells','weapons','inventory','equipment'].flatMap(key=>list(data[key]));
     const classLevelOf=id=>classParents(data).find(parent=>classKey(parent.item)===id)?.classLevel||Number(data.classLevels?.[id])||0;
     const availableLevel=requiredClass?classLevelOf(requiredClass):level;
-    if(Number(metadata.prerequisiteLevel||0)>availableLevel)return false;
+    if(Math.max(requiredClass?1:0,Number(metadata.prerequisiteLevel||0))>availableLevel)return false;
     if(list(metadata.prerequisiteAlternatives).length&&!metadata.prerequisiteAlternatives.some(branch=>{
       if(!branch.classId||classLevelOf(branch.classId)<Number(branch.level||0))return false;
       return !branch.subclassId||owned.some(entry=>subclass(entry)&&entry.data?.identifier===branch.subclassId&&entry.data.classIdentifier===branch.classId);
@@ -262,6 +264,10 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
     if(created)record.snapshot=clone(owned);
     summary.push({kind:created?'grant':'shared',name:entry.name,type:entry.type,id:owned.id});return owned;
   };
+  // An option from another book names it; the author's own options need no label.
+  const sourceOf=id=>typeof catalog?.source==='function'?catalog.source(id):undefined;
+  const fromOtherBook=(candidate,owner)=>{const source=sourceOf(candidate.id),own=sourceOf(owner.id);return !!(source&&own&&source.key!==own.key);};
+  const option=(candidate,owner)=>({id:candidate.id,label:candidate.name,...(fromOtherBook(candidate,owner)?{source:sourceOf(candidate.id)}:{})});
   const seen=new Set(),stack=new Set();let visited=0;
   const visit=(entry,sourceKey,spellConfig={},scope={})=>{
     if(++visited>500){warnings.push({code:'advancementLimit'});return;}
@@ -270,7 +276,7 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
     const owned=grant(entry,sourceKey,spellConfig,scope.grantOptions);if(!owned){stack.delete(entry.id);return;}
     const grantRecord=ledger.grants[owned.id],snapshotCurrent=grantEqual(owned,grantRecord.snapshot);
     for(const ownerId of ledger.grants[owned.id]?.owners||[])if(ownerId!==parentId)for(const [key,value] of Object.entries(ledger.parents[ownerId]?.answers||{}))if(key.startsWith(entry.id+':')&&mergedAnswers[key]===undefined)mergedAnswers[key]=clone(value);
-    const source=entry.id,entryData=entry.data||{},isClass=entry.type==='class'&&!subclass(entry);
+    const source=entry.id,entryData=entry.data||{},edition=entryData.rulesEdition||options.edition||draft.rulesEdition||'2014',isClass=entry.type==='class'&&!subclass(entry);
     for(const warning of list(entryData.advancementWarnings))warnings.push(typeof warning==='string'?{code:'contentWarning',message:warning}:clone(warning));
     const characterLevel=classParents(data).reduce((sum,parent)=>sum+parent.classLevel,0)||Math.max(1,int(data.level,1));
     const currentLevel=isClass?classLevel:subclass(entry)?classParents(data).find(candidate=>classKey(candidate.item)===entryData.classIdentifier)?.classLevel||1:scope.classLevel||characterLevel;
@@ -304,12 +310,12 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
         const mode=config.mode||'default';
         for(const [i,value] of list(config.grants).entries()){
           if(config.allowReplacements&&traitValue(data,value)&&['skills','tool'].includes(value.split(':')[0])){
-            const pool=expandTraits([value.split(':')[0]+':*'],entryData.rulesEdition,catalog).filter(candidate=>eligibleTrait(candidate,mode));
+            const pool=expandTraits([value.split(':')[0]+':*'],edition,catalog).filter(candidate=>eligibleTrait(candidate,mode));
             for(const selected of select(`${key}:replacement:${i}`,'Trait',title,pool.map(id=>({id,label:label(id)})),1))trait(source,`${rowId}:replacement:${i}`,selected,mode,owned);
           }else trait(source,`${rowId}:grant:${i}`,value,mode,owned);
         }
         for(const [i,choice] of list(config.choices).entries()){
-          const pool=expandTraits(choice.pool,entryData.rulesEdition,catalog).filter(value=>eligibleTrait(value,mode));
+          const pool=expandTraits(choice.pool,edition,catalog).filter(value=>eligibleTrait(value,mode));
           const count=Math.max(0,int(choice.count,1));
           if(pool.length<count&&choices.length)continue; // Resolve prerequisite proficiencies before dependent expertise.
           for(const selected of select(`${key}:choice:${i}`,'Trait',title,pool.map(id=>({id,label:label(id)})),count))trait(source,`${rowId}:choice:${i}:${selected}`,selected,mode,owned);
@@ -318,11 +324,11 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
         const sizes=unique(list(config.sizes).map(size=>({sm:'small',med:'medium',lg:'large'}[size]||size))).filter(size=>['tiny','small','medium','large','huge','gargantuan'].includes(size));
         const size=sizes.length===1?sizes[0]:select(key,'Size',title,sizes.map(id=>({id,label:label(id)})),1,'select')[0];if(size)contribute(source,rowId,'size','set',size);
       }else if(row.type==='AbilityScoreImprovement'){
-        if(entry.type==='race'&&entryData.rulesEdition==='2024'){warnings.push({code:'speciesASI2024Ignored',id:source});continue;}
+        if(entry.type==='race'&&edition==='2024'){warnings.push({code:'speciesASI2024Ignored',id:source});continue;}
         if((isClass||subclass(entry))&&config.allowFeats&&options.allowFeats!==false){
           const acquisitionLevel=characterLevel-currentLevel+Math.max(1,int(row.level,currentLevel));
-          const feats=[...(catalog instanceof Map?catalog.values():Object.values(catalog||{}))].filter(candidate=>candidate.type==='feat'&&candidate.data?.rulesEdition===entryData.rulesEdition&&candidate.data.featCategory!=='origin'&&candidate.data.identifier!=='ability-score-improvement'&&eligibleItem(candidate,acquisitionLevel)&&(candidate.data.repeatable||!list(data.features).some(owned=>owned.source===candidate.id)));
-          const selected=select(`${key}:mode`,'AbilityOrFeat',title,[{id:'ability',label:'Ability score improvement'},...feats.map(feat=>({id:feat.id,label:feat.name}))],1,'select')[0];
+          const feats=[...(catalog instanceof Map?catalog.values():Object.values(catalog||{}))].filter(candidate=>candidate.type==='feat'&&matchesEdition(candidate.data,edition)&&candidate.data.featCategory!=='origin'&&candidate.data.identifier!=='ability-score-improvement'&&eligibleItem(candidate,acquisitionLevel)&&(candidate.data.repeatable||!list(data.features).some(owned=>owned.source===candidate.id)));
+          const selected=select(`${key}:mode`,'AbilityOrFeat',title,[{id:'ability',label:'Ability score improvement'},...feats.map(feat=>option(feat,entry))],1,'select')[0];
           if(!selected)continue;if(selected!=='ability'){visit(catalogue(catalog,selected),key,{},childScope);continue;}
         }
         const fixed=Object.fromEntries(ABILITIES.map(ability=>[ability,Math.max(0,int(config.fixed?.[ability]))])),maximum=int(config.max,20),points=Math.max(0,int(config.points)),cap=Math.max(1,int(config.cap,points||2));
@@ -348,6 +354,7 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
       }else if(row.type==='ItemChoice'){
         const levels=config.choices&&typeof config.choices==='object'?Object.entries(config.choices):[[String(row.level||0),{count:config.count||1}]];
         let pool=unique(list(config.pool).map(ref=>typeof ref==='string'?ref:ref.id)).filter(id=>catalogue(catalog,id));
+        if(sourceOf(entry.id)&&openChoiceTypes(config).length)pool=unique([...pool,...[...catalog.values()].filter(candidate=>fromOtherBook(candidate,entry)&&fitsOpenChoice(candidate,config,edition)).map(candidate=>candidate.id)]);
         const spellLists=list(config.restriction?.list).filter(value=>value.startsWith('class:')).map(value=>value.slice(6));
         const chosenList=spellLists.length===1?spellLists[0]:spellLists.length>1?select(`${key}:spell-list`,'SpellList',title,spellLists.map(id=>({id,label:label(id)})),1,'select')[0]:undefined;
         if(spellLists.length>1&&!chosenList)continue;
@@ -359,7 +366,7 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
           if(Number(level)>currentLevel)continue;
           const available=pool.filter(id=>!seen.has(id)&&eligibleItem(catalogue(catalog,id),currentLevel));
           if(available.length<Math.max(0,int(choice.count,1))&&choices.length)continue;
-          for(const id of select(`${key}:level:${level}`,'ItemChoice',title,available.map(id=>({id,label:catalogue(catalog,id).name})),Math.max(0,int(choice.count,1))))visit(catalogue(catalog,id),`${key}:choice:${level}:${id}`,config.spell||{},childScope);
+          for(const id of select(`${key}:level:${level}`,'ItemChoice',title,available.map(id=>option(catalogue(catalog,id),entry)),Math.max(0,int(choice.count,1))))visit(catalogue(catalog,id),`${key}:choice:${level}:${id}`,config.spell||{},childScope);
           if(choice.replacement)warnings.push({code:'replacementOptional',item:entry.name,level:Number(level)});
         }
       }else if(row.type==='ScaleValue'){
@@ -374,8 +381,8 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
         }
       }else if(row.type==='Subclass'){
         const declared=list(config.pool).map(ref=>typeof ref==='string'?ref:ref.id);
-        const matching=[...(catalog instanceof Map?catalog.values():Object.values(catalog||{}))].filter(candidate=>subclass(candidate)&&candidate.data.classIdentifier===classKey(entry)&&(!declared.length||declared.includes(candidate.id)));
-        for(const id of select(key,'Subclass',title,matching.map(candidate=>({id:candidate.id,label:candidate.name})),1,'select'))visit(catalogue(catalog,id),key,{},childScope);
+        const matching=[...(catalog instanceof Map?catalog.values():Object.values(catalog||{}))].filter(candidate=>subclass(candidate)&&candidate.data.classIdentifier===classKey(entry)&&matchesEdition(candidate.data,edition)&&(!declared.length||declared.includes(candidate.id)||fromOtherBook(candidate,entry)));
+        for(const id of select(key,'Subclass',title,matching.map(candidate=>option(candidate,entry)),1,'select'))visit(catalogue(catalog,id),key,{},childScope);
       }else warnings.push({code:'unsupportedAdvancement',type:row.type,item:entry.name});
     }
     const starting=entryData.startingEquipment;
