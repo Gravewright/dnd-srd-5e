@@ -17,6 +17,7 @@ from combat import start_fixture
 from combat_order import action, settled, show_tracker
 from i18n import set_language
 from review_server import default_archive, host_root
+from waiting import until
 
 CAST = {'2014': ['Adult Red Dragon', 'Lich', 'Goblin', 'Hydra', 'Ghoul'], '2024': ['Adult Red Dragon', 'Lich', 'Goblin Warrior', 'Hydra', 'Ghoul']}
 
@@ -71,7 +72,7 @@ class Table:
         modal.locator('[name=edition]').select_option('2024')
         save_settings(modal)
         close_house(self.gm)
-        self.gm.wait_for_function('''async()=>{const s=await window.gravewright.compendiums.state();return s.packs.length>0&&s.packs.every(p=>!p.variant||p.variant==='2024');}''', timeout=30000)
+        until(self.gm, '''async()=>{const s=await window.gravewright.compendiums.state();return s.packs.length>0&&s.packs.every(p=>!p.variant||p.variant==='2024');}''', timeout=30000)
 
     def sheet(self, name):
         return self.js('return (await g.actors.sheet(args.actor,{tokenId:args.token})).data;', {'actor': self.actors[name], 'token': self.tokens[name]})
@@ -251,7 +252,7 @@ def tracker_turn(table):
     tracker = show_tracker(table.gm)
     settled(tracker)
     action(tracker, 'turn/next').click()
-    table.gm.wait_for_function('async args=>{const s=await window.gravewright.combat.state({sceneId:args[0]});return s.version>args[1];}', arg=[table.seed['scene'], before], timeout=30000)
+    until(table.gm, 'async args=>{const s=await window.gravewright.combat.state({sceneId:args[0]});return s.version>args[1];}', arg=[table.seed['scene'], before], timeout=30000)
     settled(tracker)
 
 
@@ -280,7 +281,7 @@ def combat(table, output):
         tracker_turn(table)
         while current(table)[1] != table.tokens[dragon]:
             tracker_turn(table)
-        gm.wait_for_function('async args=>(await window.gravewright.actors.sheet(args)).data.legendary_actions_enabled===3', arg=table.actors[dragon], timeout=20000)
+        until(gm, 'async args=>(await window.gravewright.actors.sheet(args)).data.legendary_actions_enabled===3', arg=table.actors[dragon], timeout=20000)
         messages = gm.locator('article[data-message-id]').filter(has_text='Recharge: Fire Breath')
         expect(messages.first).to_be_attached(timeout=15000)
         ready = table.action(dragon, 'Fire Breath')['data']['rechargeRoll']['ready']
@@ -381,7 +382,7 @@ def old_sheet(table):
     assert data['attacks'][0]['data']['damage'] == '9d9' and data['bars']['bar_1']['value'] == 7 and data['heads'] == 5
     assert len({row['id'] for row in data['monsterActions']}) == len(data['monsterActions'])
     sheet.locator('[data-gw5-heads] input').fill('6')
-    table.gm.wait_for_function('async id=>(await window.gravewright.actors.sheet(id)).data.heads===6', arg=table.actors[name], timeout=15000)
+    until(table.gm, 'async id=>(await window.gravewright.actors.sheet(id)).data.heads===6', arg=table.actors[name], timeout=15000)
     row(sheet, 'Multiattack').locator('[data-gw5-sequence]').click()
     window = table.gm.locator('.gw5-activity-modal').last
     expect(window.locator('[data-gw5-sequence-slot]')).to_have_count(6)
@@ -392,7 +393,7 @@ def old_sheet(table):
 def skulls(table, player):
     """Death markers and what a player's own screen receives about the monsters."""
     goblin = CAST[table.edition][2]
-    marker = lambda name, expected: table.gm.wait_for_function('''async a=>{const t=(await window.gravewright.tokens.state({mapId:a[0]})).tokens.find(t=>t.id===a[1]);return !!t.deathMarker===a[2];}''',
+    marker = lambda name, expected: until(table.gm, '''async a=>{const t=(await window.gravewright.tokens.state({mapId:a[0]})).tokens.find(t=>t.id===a[1]);return !!t.deathMarker===a[2];}''',
                                                                arg=[table.seed['scene'], table.tokens[name], expected], timeout=20000)
     table.patch(goblin, 'data.bars={...data.bars,bar_1:{max:data.hp.max,...data.bars?.bar_1,value:0}};')
     marker(goblin, True)

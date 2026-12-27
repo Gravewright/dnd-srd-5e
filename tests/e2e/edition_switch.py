@@ -6,6 +6,7 @@ from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
 from character_sources import enter, settings, save_settings, close_settings, close_house, ready
 from i18n import native, set_language, CATALOGS
+from waiting import until
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--seed',type=Path,required=True)
@@ -40,7 +41,7 @@ with sync_playwright() as pw:
         save_settings(modal)
         close_house(page)
         for tab in (page,other):
-            tab.wait_for_function('''async edition=>{const s=await window.gravewright.compendiums.state();return s.packs.length>0&&s.packs.every(p=>!p.variant||p.variant===edition)&&s.packs.every(p=>p.entries.every(e=>!e.variant||e.variant===edition));}''',arg=edition,timeout=30000)
+            until(tab, '''async edition=>{const s=await window.gravewright.compendiums.state();return s.packs.length>0&&s.packs.every(p=>!p.variant||p.variant===edition)&&s.packs.every(p=>p.entries.every(e=>!e.variant||e.variant===edition));}''',arg=edition,timeout=30000)
         report['switches'].append(edition)
         print('Switched to '+edition,flush=True)
     try:

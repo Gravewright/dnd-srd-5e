@@ -17,6 +17,7 @@ from combat import start_fixture
 from combat_order import show_tracker
 from i18n import set_language
 from review_server import default_archive, host_root
+from waiting import until
 
 GOBLIN = {'2014': 'Goblin', '2024': 'Goblin Warrior'}
 LANGUAGES = ('en', 'pt-BR', 'es')
@@ -109,7 +110,7 @@ class Seat:
 
     def expect_hp(self, value):
         expect(self.sheet.locator('[data-gw5-hp]')).to_have_text(re.compile(rf'^{value} / '), timeout=20000)
-        self.table.gm.wait_for_function('async args=>(await window.gravewright.actors.sheet(args[0])).data.bars.bar_1.value===args[1]',
+        until(self.table.gm, 'async args=>(await window.gravewright.actors.sheet(args[0])).data.bars.bar_1.value===args[1]',
                                         arg=[self.table.actors[self.name], value], timeout=15000)
 
     def read_all(self, output, label):
@@ -302,7 +303,7 @@ def scenario(browser, seed, edition, output):
             borin.type_hp('0')
             borin.expect_hp(0)
             borin.roll('[data-gw5-key=death-save]')
-            table.gm.wait_for_function('''async id=>{const {data}=await window.gravewright.actors.sheet(id);return data.death.success+data.death.fail>0||data.bars.bar_1.value>0;}''', arg=table.actors['Borin'], timeout=20000)
+            until(table.gm, '''async id=>{const {data}=await window.gravewright.actors.sheet(id);return data.death.success+data.death.fail>0||data.bars.bar_1.value>0;}''', arg=table.actors['Borin'], timeout=20000)
             borin.sheet.screenshot(path=str(output / f'borin-zero-{edition}.png'))
             borin.type_hp('+5')
             expect(borin.sheet.locator('[data-gw5-key=death-save]')).to_have_count(0, timeout=15000)
@@ -311,7 +312,7 @@ def scenario(browser, seed, edition, output):
         report['rounds'].append(entry)
     # The goblin falls and the combat ends.
     table.patch(goblin, 'data.bars={...data.bars,bar_1:{max:data.hp.max,...data.bars?.bar_1,value:0}};')
-    gm.wait_for_function('''async a=>!!(await window.gravewright.tokens.state({mapId:a[0]})).tokens.find(t=>t.id===a[1]).deathMarker''', arg=[seed['scene'], table.tokens[goblin]], timeout=20000)
+    until(gm, '''async a=>!!(await window.gravewright.tokens.state({mapId:a[0]})).tokens.find(t=>t.id===a[1]).deathMarker''', arg=[seed['scene'], table.tokens[goblin]], timeout=20000)
     state, _token = current(table)
     assert state['round'] == 4, state['round']
     table.js('await g.combat.stop({sceneId:args,version:(await g.combat.state({sceneId:args})).version});', seed['scene'])

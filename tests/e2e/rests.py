@@ -17,6 +17,7 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 from host_paths import ROOT, MODULE
+from waiting import until
 BASE = os.environ.get('GRAVEWRIGHT_REVIEW_URL', 'http://127.0.0.1:30009').rstrip('/')
 T = json.loads((MODULE / 'locales/pt-BR.json').read_text(encoding='utf-8'))
 OUT = ROOT / 'test-results/5e-rests'
@@ -274,7 +275,7 @@ def main():
             page = gm.new_page()
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(BASE + '/game/' + seed['campaign'])
-            page.wait_for_function('''async()=>!!window.gravewright && !!window.gravewrightActors &&
+            until(page, '''async()=>!!window.gravewright && !!window.gravewrightActors &&
               (await window.gravewright.actors.state()).actorTypes.some(type=>type.id==='character')''')
             for edition in ('2014', '2024'):
                 actor = native(page, 'return await api.actors.create(args);', {
