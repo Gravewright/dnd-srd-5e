@@ -1,0 +1,185 @@
+{
+ "2014": {
+  "Goblin": [
+   "attack Scimitar · +4 5 ft. · 1d6+2 slashing",
+   "attack Shortbow · +4 80/320 ft. · 1d6+2 piercing"
+  ],
+  "Ghoul": [
+   "attack Bite · +2 5 ft. · 2d6+2 piercing",
+   "attack Claws · +4 5 ft. · 2d4+2 slashing · con 10 · paralyzed for 1 minute · repeats end · not elf, undead"
+  ],
+  "Adult Red Dragon": [
+   "attack Bite · +14 10 ft. · 2d10+8 piercing + 2d6 fire",
+   "attack Claw · +14 5 ft. · 2d6+8 slashing",
+   "attack Tail · +14 15 ft. · 2d8+8 bludgeoning",
+   "action Multiattack · first Frightful Presence? · Bite, 2x Claw",
+   "action Frightful Presence · wis 19 · frightened for 1 minute · repeats end · area",
+   "action Fire Breath · 18d6 fire · dex 21 half · area · recharge 5",
+   "legendary Detect · check perception · cost 1",
+   "legendary Tail Attack · Tail · cost 1",
+   "legendary Wing Attack · 2d6+8 bludgeoning · dex 22 · prone · area · cost 2"
+  ],
+  "Mage": [
+   "attack Dagger · +5 5 ft. · 20/60 ft. · 1d4+2 piercing",
+   "trait Spellcasting · int DC 14 +6 caster 9 · atWill: Fire Bolt, Light, Mage Hand, Prestidigitation · slots 1 x4: Detect Magic, Mage Armor, Magic Missile, Shield · slots 2 x3: Misty Step, Suggestion · slots 3 x3: Counterspell, Fireball, Fly · slots 4 x3: Greater Invisibility, Ice Storm · slots 5 x1: Cone of Cold"
+  ],
+  "Lich": [
+   "attack Paralyzing Touch · +12 5 ft. · 3d6 cold · con 18 · paralyzed for 1 minute · repeats end",
+   "trait Spellcasting · int DC 20 +12 caster 18 · atWill: Mage Hand, Prestidigitation, Ray of Frost · slots 1 x4: Detect Magic, Magic Missile, Shield, Thunderwave · slots 2 x3: Acid Arrow, Detect Thoughts, Invisibility, Mirror Image · slots 3 x3: Animate Dead, Counterspell, Dispel Magic, Fireball · slots 4 x3: Blight, Dimension Door · slots 5 x3: Cloudkill, Scrying · slots 6 x1: Disintegrate, Globe of Invulnerability · slots 7 x1: Finger of Death, Plane Shift · slots 8 x1: Dominate Monster, Power Word Stun · slots 9 x1: Power Word Kill",
+   "legendary Cantrip · Spellcasting · cost 1",
+   "legendary Paralyzing Touch · Paralyzing Touch · cost 2",
+   "legendary Frightening Gaze · wis 18 · frightened for 1 minute · repeats end · cost 2",
+   "legendary Disrupt Life · 6d6 necrotic · con 18 half · not undead · cost 3"
+  ],
+  "Unicorn": [
+   "attack Hooves · +7 5 ft. · 2d6+4 bludgeoning",
+   "attack Horn · +7 5 ft. · 1d8+4 piercing",
+   "trait Charge · 2d8 piercing · str 15 · prone",
+   "trait Innate Spellcasting · cha DC 14 · atWill: Detect Evil and Good, Druidcraft, Pass without Trace · day: Calm Emotions 1/day, Dispel Evil and Good 1/day, Entangle 1/day",
+   "action Multiattack · Hooves, Horn",
+   "action Healing Touch · healing · 2d8+2 · 3/day",
+   "action Teleport · 1/day",
+   "legendary Hooves · Hooves · cost 1",
+   "legendary Shimmering Shield · cost 2",
+   "legendary Heal Self · healing · 2d8+2 · cost 3"
+  ],
+  "Grick": [
+   "attack Tentacles · +4 5 ft. · 2d6+2 slashing",
+   "attack Beak · +4 5 ft. · 1d6+2 piercing",
+   "action Multiattack · Tentacles, Beak? [If that attack hits]"
+  ],
+  "Ancient Bronze Dragon": [
+   "attack Bite · +16 15 ft. · 2d10+9 piercing",
+   "attack Claw · +16 10 ft. · 2d6+9 slashing",
+   "attack Tail · +16 20 ft. · 2d8+9 bludgeoning",
+   "action Multiattack · first Frightful Presence? · Bite, 2x Claw",
+   "action Frightful Presence · wis 20 · frightened for 1 minute · repeats end · area",
+   "action Breath Weapons · Lightning Breath|Repulsion Breath",
+   "action Lightning Breath · 16d10 lightning · dex 23 half · area · recharge 5",
+   "action Repulsion Breath · str 23 · area · recharge 5",
+   "legendary Detect · check perception · cost 1",
+   "legendary Tail Attack · Tail · cost 1",
+   "legendary Wing Attack · 2d6+9 bludgeoning · dex 24 · prone · area · cost 2"
+  ],
+  "Gelatinous Cube": [
+   "attack Pseudopod · +4 5 ft. · 3d6 acid",
+   "trait Ooze Cube · 3d6 acid",
+   "action Engulf · 3d6 acid · dex 12 · restrained · 6d6 acid"
+  ],
+  "Giant Shark": [
+   "attack Bite · +9 5 ft. · 3d10+6 piercing"
+  ],
+  "Ankheg": [
+   "attack Bite · +5 5 ft. · 2d6+3 slashing + 1d6 acid · grappled on hit up to large escape 13",
+   "action Acid Spray · 3d6 acid · dex 13 half · area · recharge 6"
+  ],
+  "Ogre": [
+   "attack Greatclub · +6 5 ft. · 2d8+4 bludgeoning",
+   "attack Javelin · +6 5 ft. · 30/120 ft. · 2d6+4 piercing"
+  ],
+  "Minotaur": [
+   "attack Greataxe · +6 5 ft. · 2d12+4 slashing",
+   "attack Gore · +6 5 ft. · 2d8+4 piercing",
+   "trait Charge · 2d8 piercing · str 14 · prone"
+  ],
+  "Copper Dragon Wyrmling": [
+   "attack Bite · +4 5 ft. · 1d10+2 piercing",
+   "action Breath Weapons · Acid Breath|Slowing Breath",
+   "action Acid Breath · 4d8 acid · dex 11 half · area · recharge 5",
+   "action Slowing Breath · con 11 · area · recharge 5"
+  ],
+  "Behir": [
+   "attack Bite · +10 10 ft. · 3d10+6 piercing",
+   "attack Constrict · +10 5 ft. · 2d10+6 bludgeoning + 2d10+6 slashing · grappled and restrained on hit escape 16",
+   "action Multiattack · Bite, Constrict",
+   "action Lightning Breath · 12d10 lightning · dex 16 half · area · recharge 5",
+   "action Swallow · blinded and restrained always · 6d6 acid · Bite"
+  ]
+ },
+ "2024": {
+  "Ogre": [
+   "attack Greatclub · +6 5 ft. · 2d8+4 bludgeoning",
+   "attack Javelin · +6 5 ft. · 30/120 ft. · 2d6+4 piercing"
+  ],
+  "Medusa": [
+   "attack Claw · +6 5 ft. · 2d6+3 slashing",
+   "attack Snake Hair · +6 5 ft. · 1d4+3 piercing + 4d6 poison",
+   "attack Poison Ray · +5 150 ft. · 2d8+2 poison",
+   "action Multiattack · 2x Claw, Snake Hair OR 3x Poison Ray",
+   "bonus Petrifying Gaze · con 13 · restrained · second failure: petrified · area · recharge 5"
+  ],
+  "Young Gold Dragon": [
+   "attack Rend · +10 10 ft. · 2d10+6 slashing",
+   "action Multiattack · 3x Rend · replace 1 with Weakening Breath",
+   "action Fire Breath · 10d10 fire · dex 17 half · area · recharge 5",
+   "action Weakening Breath · str 17 · area"
+  ],
+  "Mage": [
+   "attack Arcane Burst · +6 5 ft. · 120 ft. · 3d8+3 force",
+   "action Multiattack · 3x Arcane Burst",
+   "action Spellcasting · int DC 14 · atWill: Detect Magic, Light, Mage Armor (included in AC), Mage Hand, Prestidigitation · day: Fireball at 4 2/day, Invisibility 2/day · day: Cone of Cold 1/day, Fly 1/day",
+   "bonus Misty Step · int DC 14 · free: Misty Step · 3/day",
+   "reaction Protective Magic · int DC 14 · free: Counterspell, Shield · 3/day"
+  ],
+  "Aboleth": [
+   "attack Tentacle · +9 15 ft. · 2d6+5 bludgeoning · grappled on hit up to large escape 14",
+   "trait Mucus Cloud · con 14 · area",
+   "action Multiattack · 2x Tentacle, Consume Memories|Dominate Mind?",
+   "action Consume Memories · 3d6 psychic · int 16 half",
+   "action Dominate Mind · wis 16 · charmed · repeats event · 2/day",
+   "legendary Lash · Tentacle · cost 1",
+   "legendary Psychic Drain · healing · 1d10 · Consume Memories · cost 1"
+  ],
+  "Swarm of Ravens": [
+   "attack Beaks · +4 5 ft. · 1d6+2 piercing · or 1d4 piercing if the swarm is Bloodied",
+   "action Cacophony · wis 10 · deafened until the start of the source's next turn · recharge 6"
+  ],
+  "Gorgon": [
+   "attack Gore · +8 5 ft. · 2d12+5 piercing · extra prone up to large (moved 20+ feet straight toward it immediately before the hit)",
+   "action Petrifying Breath · con 15 · restrained · second failure: petrified · area · recharge 5",
+   "bonus Trample · 2d10+5 bludgeoning · dex 16 half"
+  ],
+  "Wraith": [
+   "attack Life Drain · +6 5 ft. · 4d8+3 necrotic",
+   "trait Incorporeal Movement · 1d10 force"
+  ],
+  "Ancient Bronze Dragon": [
+   "attack Rend · +16 15 ft. · 2d8+9 slashing + 2d8 lightning",
+   "action Multiattack · 3x Rend · replace 1 with Repulsion Breath|Guiding Bolt (level 2)",
+   "action Lightning Breath · 15d10 lightning · dex 23 half · area · recharge 5",
+   "action Repulsion Breath · str 23 · prone · area",
+   "action Spellcasting · cha DC 22 +14 · atWill: Detect Magic, Guiding Bolt at 2, Shapechange (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell), Speak with Animals, Thaumaturgy · day: Detect Thoughts 1/day, Control Water 1/day, Scrying 1/day, Water Breathing 1/day",
+   "legendary Guiding Light · cha DC 22 +14 · free: Guiding Bolt at 2 · cost 1",
+   "legendary Pounce · Rend · cost 1",
+   "legendary Thunderclap · 3d8 thunder · con 22 · deafened until the end of the target's next turn · area · cost 1"
+  ],
+  "Young Bronze Dragon": [
+   "attack Rend · +8 10 ft. · 2d10+5 slashing",
+   "action Multiattack · 3x Rend · replace 1 with Repulsion Breath",
+   "action Lightning Breath · 9d10 lightning · dex 15 half · area · recharge 5",
+   "action Repulsion Breath · str 15 · prone · area"
+  ],
+  "Gelatinous Cube": [
+   "attack Pseudopod · +4 5 ft. · 3d6+2 acid",
+   "trait Ooze Cube · 3d6 acid",
+   "action Engulf · 3d6 acid · dex 12 half · restrained · area · 3d6 acid"
+  ],
+  "Giant Shark": [
+   "attack Bite · +9 5 ft. · 3d10+6 piercing",
+   "action Multiattack · 2x Bite"
+  ],
+  "Animated Rug of Smothering": [
+   "attack Smother · +5 5 ft. · 2d6+3 bludgeoning · or grappled and blinded and restrained up to medium escape 13 · 2d6+3 bludgeoning"
+  ],
+  "Nalfeshnee": [
+   "attack Rend · +10 10 ft. · 2d10+5 slashing + 2d10 force",
+   "action Multiattack · 3x Rend",
+   "bonus Horror Nimbus · 8d6 psychic · wis 15 · frightened for 1 minute · area · recharge 5"
+  ],
+  "Manticore": [
+   "attack Rend · +5 5 ft. · 1d8+3 slashing",
+   "attack Tail Spike · +5 100/200 ft. · 1d8+3 piercing",
+   "action Multiattack · 3x Rend|Tail Spike"
+  ]
+ }
+}
