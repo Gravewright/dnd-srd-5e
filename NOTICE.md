@@ -31,6 +31,6 @@ the two monsters transcribed directly from the official PDF identify that source
 
 The compendium collections are partial; [compendiums/PROVENANCE.json](compendiums/PROVENANCE.json) records counts, excluded records and the official SRD digests, which each imported item also retains. No third-party runtime, icons, images, logos, premium packs or translations are redistributed. Content is English; original Gravewright interface translations do not claim to translate these compendiums. The package is independent and is not endorsed by Wizards of the Coast.
 
-## Monster compendiums (local 0.1.4)
+## Monster compendiums
 
 Monster descriptions and stat blocks are adapted from Wizards of the Coast LLC's SRD 5.1 and SRD 5.2.1, licensed under CC BY 4.0, at https://www.dndbeyond.com/srd. Two 2024 beasts are transcribed directly from the official PDF. Modifications: native Gravewright fields, stable IDs, plain-text PDF extraction and conservative attack-roll conversion. No official artwork is included. Per-entry provenance records source pages and digests.

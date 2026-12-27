@@ -2,8 +2,8 @@
 
 This directory preserves the source of the earlier Server Rules companion for
 regression comparisons and explicit migration fixtures. It is not installed,
-activated or included in the current **0.1.1** system ZIP. The current system runs
-its browser rules on the published **Gravewright VTT 0.2.3** without a core patch.
+activated or included in the system ZIP. The system runs its rules in the browser,
+without a core patch.
 
 `combat-rules.js`, `combat-controller.js` and `tracker.js` own current initiative,
 duration and periodic-effect automation. The GM operates the tracker. Native

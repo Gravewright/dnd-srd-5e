@@ -1,6 +1,6 @@
 # Compêndios SRD — cobertura e procedência
 
-Conteúdo selecionado para o DnD 5e SRD 0.1.0. São coleções parciais,
+Conteúdo selecionado do SRD para o DnD 5e SRD. São coleções parciais,
 separadas por edição, com textos e nomes em inglês. A tradução da interface
 não traduz essas entradas. Variantes, subclasses e características podem ter
 nomes repetidos; cada registro mantém identidade e procedência próprias.
@@ -126,17 +126,18 @@ O build final inclui os JSON e estes avisos; não inclui ferramentas ou testes.
 
 O manifesto declara os dois catálogos de itens e os dois catálogos de monstros.
 A base valida caminhos, limites, tipos registrados, integridade e versão ativa.
-Os compêndios começam privados do mestre. Jogadores precisam de concessão de
-leitura; importar documentos é reservado ao mestre. Veja o
-[contrato da base VTT 0.2.1](https://github.com/Gravewright/gravewright/blob/v0.2.1/docs/pt-BR/modules.md).
+Os jogadores leem os compêndios de itens e magias; os de monstros são só do
+mestre até serem compartilhados. Importar documentos é reservado ao mestre. Veja o
+[contrato do VTT](https://github.com/Gravewright/gravewright/blob/v0.4.6/docs/pt-BR/modules.md).
 
 ## Monstros
 
 Os blocos oficiais foram extraídos dos PDFs em ordem de leitura, com hashes
 conferidos. A CA vem do PDF, incluindo armadura e escudo. A iniciativa
-preserva o bônus explícito de 2024. Ataques simples recebem rolagens sem duplicar
-atributo ou proficiência; dano de múltiplos tipos e efeitos contextuais permanecem
-no texto de referência. Centopeia Gigante e Vespa Gigante de 2024 são transcritas
+preserva o bônus explícito de 2024. Ataques, testes de resistência, sequências,
+recargas, usos, ações lendárias e magias são lidos do texto e viram ações, sem
+duplicar atributo ou proficiência. O que não foi lido com certeza permanece no
+texto. Centopeia Gigante e Vespa Gigante de 2024 são transcritas
 diretamente do PDF.
 
 `MONSTER-PROVENANCE.json` registra a cobertura e as exclusões.

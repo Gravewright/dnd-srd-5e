@@ -4,7 +4,7 @@
 
 ## Iniciativa em lote nativo
 
-O DnD 0.2.1 usa `typeof api.combat.rollInitiativeBatch === 'function'` para
+O sistema usa `typeof api.combat.rollInitiativeBatch === 'function'` para
 selecionar a capacidade opcional do VTT 0.3.8 em novas iniciativas. As regras
 DnD ficam no pacote: ele lê fichas atuais, resolve fórmulas, visibilidade e
 revisões de ator/ficha/token e congela o plano antes do envio. Tokens vinculados
@@ -136,7 +136,7 @@ Gere o pacote e execute o cenário de navegador em um host descartável:
 ```sh
 python scripts/build.py
 python tests/e2e/combat_performance.py --host-root /caminho/para/gravewright \
-  --archive dist/gravewright-5e-srd-0.2.1.zip --output /caminho/para/gravewright/data/perf-run \
+  --archive dist/gravewright-5e-srd-0.3.0.zip --output /caminho/para/gravewright/data/perf-run \
   --browser-executable /caminho/para/chromium --participants 20 --repetitions 3 \
   --formula '1d20 + @init' --roll-interval 0.5
 ```

@@ -4,7 +4,7 @@
 
 ## Native initiative batches
 
-DnD 0.2.1 uses `typeof api.combat.rollInitiativeBatch === 'function'` to select
+The system uses `typeof api.combat.rollInitiativeBatch === 'function'` to select
 the optional VTT 0.3.8 capability for new initiative operations. DnD rules stay
 in the package: it reads current sheets, resolves formulas, visibility and
 actor/sheet/token revisions, and freezes that plan before submission. Linked
@@ -136,7 +136,7 @@ Build the package and run the browser scenario against a disposable host:
 ```sh
 python scripts/build.py
 python tests/e2e/combat_performance.py --host-root /path/to/gravewright \
-  --archive dist/gravewright-5e-srd-0.2.1.zip --output /path/to/gravewright/data/perf-run \
+  --archive dist/gravewright-5e-srd-0.3.0.zip --output /path/to/gravewright/data/perf-run \
   --browser-executable /path/to/chromium --participants 20 --repetitions 3 \
   --formula '1d20 + @init' --roll-interval 0.5
 ```

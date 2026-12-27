@@ -1,9 +1,10 @@
-# Automações, avanços e limites — 0.2.3
+# Automações, avanços e limites
 
 As regras atuais são implementadas exclusivamente no pacote de sistema para o
-navegador: `rules.js`, `combat-rules.js`, `combat-controller.js` e `tracker.js`.
-O VTT 0.4.5 publicado fornece documentos, dados, permissões, rolagens,
-turnos e persistência genéricos. Não há módulo Python necessário à release.
+navegador: `rules.js`, `combat-rules.js`, `combat-controller.js`, `tracker.js`,
+`activities.js`, `activity-controller.js`, `monster-actions.js` e
+`area-template.js`. O VTT fornece documentos, dados, permissões, rolagens,
+turnos, marcas no mapa e persistência genéricos. Não há módulo Python.
 O código histórico em `server/` é referência de testes e não entra no ZIP.
 
 O mestre conduz a iniciativa e os turnos pelo tracker do pacote. Operações
@@ -49,12 +50,13 @@ exceções e efeitos não representados continuam visíveis para resolução man
 | Raça/espécie e antecedente | Atributos, tamanho, deslocamento, sentidos, proficiências, idiomas, resistências e concessões de itens/magias; escolhas antes de aplicar | Conteúdo personalizado sem avanços, exceções narrativas e requisitos contextuais não declarados |
 | Classe e subclasse | Níveis, pré-requisitos de vínculo da subclasse, aumentos de atributos, escolhas de características, PV por nível, Dados de Vida e tabelas de espaços normais/de Pacto | Elegibilidade narrativa, requisitos de multiclasse não declarados, seleção completa de magias de classe e substituições opcionais não representadas |
 | Talento e característica | Concessões e escolhas declaradas, passivos seguros, recursos e progressões numéricas | Ativação de poderes, custos/contextos especiais e efeitos não reconhecidos |
-| Arma | Atributo, proficiência, bônus mágico, Acuidade, dano versátil, segunda arma, crítico e diferença de Pesada entre edições | Munição, mãos ocupadas, Recarga, alcance/cobertura do mapa, Maestria, ataques adicionais e gatilhos de dano extra |
+| Arma | Atributo, proficiência, bônus mágico, Acuidade, dano versátil, segunda arma, crítico e diferença de Pesada entre edições | Munição, mãos ocupadas, Recarga, cobertura, Maestria, ataques adicionais e gatilhos de dano extra; fora do alcance só há aviso |
 | Armadura | Uma armadura e um escudo, Destreza permitida, treino, furtividade, requisito de Força, Defesa sem Armadura declarada de Bárbaro/Monge, Resiliência Dracônica, estilo Defesa somente com armadura e bônus mágicos | Outras fórmulas de CA sem representação e requisitos especiais não declarados |
 | Equipamento mágico | Passivos declarados, sintonia, atributos efetivos, deslocamentos, sentidos e condições simples de uso | Efeitos ativados, restrições não declaradas, maldições e relações específicas com outros itens |
-| Consumível | Quantidade e usos explicitamente consumidos | Aplicar os efeitos particulares da descrição, escolher alvos e componentes necessários |
-| Magia | Fórmulas tipadas, progressão explícita, ataque/CD, espaço escolhido, ritual, concessão com usos e concentração | Áreas, múltiplos alvos, salvaguardas dos alvos, condições, invocações, componentes, custo material e particularidades de cada magia |
-| Efeito | Modificadores seguros, condições canônicas, passivos com requisitos reconhecidos e expiração declarada | Aplicação inicial e efeitos condicionais sem contrato; duração textual sem expiração explícita |
+| Consumível | Quantidade e usos explicitamente consumidos; cura declarada aplicada nos alvos | Efeitos particulares da descrição e componentes necessários |
+| Magia | Fórmulas tipadas, progressão explícita, ataque/CD, espaço escolhido, ritual, concessão com usos, concentração, área no mapa, um alvo por raio ou dardo, salvaguarda e dano por alvo, dano por tipo e condições de quem falhou | Paredes, magias com vários efeitos à escolha, invocações, componentes, custo material e particularidades de cada magia |
+| Monstro | Ataques, salvaguardas, sequências de ataques, recarga, usos por dia, ações lendárias, Resistência Lendária, magias e defesas lidos do SRD | O que não foi lido com certeza, que permanece como texto |
+| Efeito | Modificadores seguros, condições canônicas, passivos com requisitos reconhecidos, expiração declarada e fim junto com a concentração | Efeitos condicionais sem contrato; duração textual sem expiração explícita |
 | PV, morte e concentração | Dano/cura/PV temporários, resistências, imunidades, vulnerabilidades, morte, estabilidade e fila de salvaguardas | Ressurreição, recuperação de estabilidade com passagem de horas e causas especiais de morte |
 | Descansos e recursos | Recuperação por edição e regras explícitas de recursos | Tempo real, interrupções, alimentação, frequência e exceções das características |
 
@@ -164,8 +166,8 @@ salvaguarda não recebe crítico só porque sua fórmula contém dados.
 `unit: "beam"` ou `"dart"` indica dano **por raio ou projétil**. `count` registra
 a quantidade e sua progressão, sem multiplicar o dano de um ataque individual.
 Isso evita transformar Eldritch Blast em um único ataque com todos os raios,
-ou permitir crítico em Magic Missile. Alvos, ataques adicionais e a aplicação
-de cada instância continuam exigindo decisão do jogador ou mestre.
+ou permitir crítico em Magic Missile. A janela da ação pede um alvo para cada
+raio ou dardo, com rolagem e aplicação próprias.
 
 `manual: true` e `applicationManual: true` identificam efeitos que não podem
 ser aplicados como uma cura genérica. Aid, por exemplo, também modifica o
@@ -174,13 +176,23 @@ foi convertida. Efeitos secundários, curas proporcionais ao dano, condições,
 invocações, alterações do terreno e componentes consumidos não são deduzidos
 de uma simples fórmula de dados.
 
-Magias com vários tipos de dano, como Ice Storm e Meteor Swarm, também mantêm
-aplicação manual: a resistência precisa ser resolvida por parcela de dano.
+Magias com vários tipos de dano, como Ice Storm e Meteor Swarm, rolam uma
+parcela por tipo e aplicam a resistência de cada uma.
 Prismatic Spray e Prismatic Wall exigem a escolha ou resolução da cor e de seus
 efeitos próprios. O total numérico não substitui essas decisões.
 
-Os controles de aplicar dano, cura ou PV temporários atuam somente na ficha
-aberta. Eles não identificam nem alteram automaticamente o alvo de um ataque.
+A janela da ação aplica dano, cura, PV temporários e condições nos alvos
+marcados. O jogador altera só as fichas que pode editar; o resto vai para o
+mestre por **Enviar ao mestre**.
+
+A área usa a escala da cena. A criatura está dentro quando o molde cobre o centro
+de um dos quadrados dela, e as marcas podem ser mudadas antes de aplicar. O molde
+e as condições de uma magia de concentração ficam ligados ao conjurador e saem
+quando a concentração acaba. Nos monstros, quem retira é o navegador do mestre.
+
+A cópia da magia na ficha usa a área, as parcelas e as condições do compêndio
+enquanto nível, teste e dano forem os originais. Uma magia editada segue os
+próprios campos.
 
 Conjuração normal gasta o espaço selecionado uma vez; rolar seu dano não gasta
 outro espaço. Magia de Pacto usa sempre o nível real de sua reserva. Ritual
@@ -359,10 +371,8 @@ Vantagem em concentração também é específica desse teste. Visão, audição
 origem de medo, identidade do agarrador/encantador, cobertura e outras condições
 dependentes de um alvo continuam exigindo contexto ou decisão manual.
 
-O círculo de proficiência em cada atributo marca a **salvaguarda**. Ao marcar,
-o cartão exibe o bônus da salvaguarda e abre esse tipo de rolagem por padrão.
-O seletor permite escolher um teste comum, que continua usando somente o
-modificador do atributo. Perícias e ataques não recebem proficiência de
+Cada atributo mostra o modificador e o bônus da **salvaguarda**, e cada número
+abre a sua rolagem. Perícias e ataques não recebem proficiência de
 salvaguarda.
 
 Os valores exibidos de salvaguardas, testes de atributo, perícias e iniciativa
@@ -402,7 +412,7 @@ Os testes do runtime em `tests/rules.test.mjs`, `tests/rules-automation.test.mjs
 e `tests/automation.test.mjs` verificam os cálculos e resultados nativos.
 `tests/rules-audit.test.mjs` confere, com os itens reais dos compêndios, as
 regras revisadas com os PDFs oficiais do SRD.
-`tests/e2e/dnd_automation.py`, na raiz do VTT, exercita os controles em uma mesa
+`tests/e2e/dnd_automation.py` exercita os controles em uma mesa
 descartável, incluindo salvamento ao fechar uma rolagem pendente, ambas as
 edições, Dados de Vida de multiclasse e acesso somente leitura em janela móvel.
 Os IDs dos itens e sua procedência no SRD oficial permanecem estáveis.
