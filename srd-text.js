@@ -2,6 +2,7 @@
 const ALIGNMENTS=['lawfulGood','neutralGood','chaoticGood','lawfulNeutral','neutral','chaoticNeutral','lawfulEvil','neutralEvil','chaoticEvil','unaligned','any','anyNonGood','anyNonLawful','anyChaotic','anyEvil'];
 export const CREATURE_TYPES=['aberration','beast','celestial','construct','dragon','elemental','fey','fiend','giant','humanoid','monstrosity','ooze','plant','undead'];
 const UNITS={round:'rounds',minute:'minutes',hour:'hours',day:'days'};
+const small=text=>text.charAt(0).toLocaleLowerCase()+text.slice(1);
 const words=value=>String(value||'').trim().replace(/\s+/g,' ');
 
 export function creatureText(t,value){
@@ -33,5 +34,49 @@ export function castingText(t,data){
 }
 export function rangeText(t,value){
   const text=words(value);if(/^ft\.?$/i.test(text))return '';
-  return {touch:t('sheet.rangeTouch'),self:t('sheet.rangeSelf')}[text.toLowerCase()]||text.replace(/([\d,.]+(?:\s*\/\s*[\d,.]+)?)\s*(?:ft\.?|feet)(?![a-z])/gi,(_,feet)=>t('sheet.feet',{value:feet.replace(/\s/g,'')}));
+  const known={touch:'sheet.rangeTouch',self:'sheet.rangeSelf',sight:'sheet.rangeSight',unlimited:'sheet.rangeUnlimited',special:'time.special'}[text.toLowerCase()];if(known)return t(known);
+  const mile=amount=>t(Number(amount)===1?'sheet.mile':'sheet.miles',{value:amount});
+  const own=/^self \((\d+)-+(foot|mile)(?:-+| )(?:radius )?(cone|line|cube|radius|sphere|hemisphere|emanation)\)$/i.exec(text);
+  if(own)return `${t('sheet.rangeSelf')} (${small(t(`sheet.area.${own[3].toLowerCase()}`,{feet:own[2].toLowerCase()==='mile'?mile(own[1]):t('sheet.feet',{value:own[1]})}))})`;
+  const far=/^([\d,]+) miles?$/i.exec(text);if(far)return mile(far[1]);
+  return text.replace(/([\d,.]+(?:\s*\/\s*[\d,.]+)?)\s*(?:ft\.?|feet)(?![a-z])/gi,(_,feet)=>t('sheet.feet',{value:feet.replace(/\s/g,'')}));
+}
+const CATEGORIES={potion:'dnd5e.ui.pocao',scroll:'dnd5e.ui.pergaminho',ammo:'dnd5e.ui.municao',poison:'dnd5e.ui.veneno'};
+const OWN_CATEGORIES=['wondrous','trinket','clothing','gear','art','music','game','ring','wand','rod'];
+export function categoryText(t,value){
+  const id=words(value).toLowerCase();return OWN_CATEGORIES.includes(id)?t(`itemCategory.${id}`):CATEGORIES[id]?t(CATEGORIES[id]):words(value);
+}
+/** "str, dex" as the compendium stores it. */
+export function abilitiesText(t,value){
+  const text=words(value),ids=text.toLowerCase().split(/\s*,\s*/);return ids.every(id=>['str','dex','con','int','wis','cha'].includes(id))?ids.map(id=>t(`advancement.ability.${id}`)).join(', '):text;
+}
+const COUNT={one:1,two:2,three:3,four:4,five:5,six:6},LANGUAGES=['common','dwarvish','elvish','giant','gnomish','goblin','halfling','orc','abyssal','celestial','draconic','deep','infernal','primordial','sylvan','undercommon','aquan','auran','ignan','terran','cant','druidic'];
+const LIFE=/^(?:all |any |the )?languages it knew in life$/,SILENT="(?:can't|cannot|doesn't) speak(?: it| them)?";
+const capital=text=>text.charAt(0).toLocaleUpperCase()+text.slice(1);
+/** One entry of a stat block's language line. */
+export function languageText(t,value){
+  const text=words(value).replace(/’/g,"'").replace(/^\((.*)\)$/,'$1').replace(/[;.]$/,''),low=text.toLowerCase(),number=word=>COUNT[word]||Number(word);
+  const name=part=>{const id=part.trim().toLowerCase().replace(/ speech$/,'');return LANGUAGES.includes(id)?t(`advancement.language.${id}`):null;};
+  const others=part=>{const count=number(/^(\w+) other languages?$/.exec(part)?.[1]);return count?t(count===1?'language.otherOne':'language.other',{count}):null;};
+  const known=part=>{const inner=part.toLowerCase();if(inner==='the languages of its creator')return t('language.creator');if(inner==='commands given in any language')return t('language.commands');if(LIFE.test(inner))return t('language.life');
+    const plus=/^(\w+) plus (.+)$/.exec(inner);if(plus)return name(plus[1])&&others(plus[2])?`${name(plus[1])}, ${others(plus[2])}`:null;
+    const list=inner.split(/,? and |, /).map(name);return list.every(Boolean)?list.join(', '):null;};
+  const fixed={all:'language.all',none:'dnd5e.ui.nenhum','one language known by its creator':'language.creatorOne'}[low];if(fixed)return t(fixed);
+  if(LIFE.test(low))return capital(t('language.life'));if(others(low))return others(low);
+  let match=new RegExp(`^${SILENT}$`).exec(low);if(match)return t('language.silent');
+  match=new RegExp(`^${SILENT} in (bear|boar|rat|tiger|wolf) form$`).exec(low);if(match)return t('language.silentAs',{form:t(`language.form.${match[1]}`)});
+  match=/^any one language(?: \(usually (\w+)\))?$/.exec(low);if(match)return match[1]&&name(match[1])?t('language.anyUsually',{language:name(match[1])}):t('language.any');
+  match=/^any (\w+)(?: languages)?$/.exec(low);if(match&&number(match[1])>1)return t('language.anyCount',{count:number(match[1])});
+  match=/^telepathy ([\d,]+) (?:ft\.?|feet)$/.exec(low);if(match)return t('language.telepathy',{feet:t('sheet.feet',{value:match[1]})});
+  match=new RegExp(`^understands (.+?) but ${SILENT}$`,'i').exec(text);if(match&&known(match[1]))return t('language.understands',{languages:known(match[1])});
+  match=new RegExp(`^(\\w+) understands but ${SILENT}$`,'i').exec(text);if(match&&name(match[1]))return t('language.understands',{languages:name(match[1])});
+  if(known(text))return known(text);
+  // "abyssal Telepathy 120 ft." and "common (can't speak in bear form)" are a language and a note.
+  match=/^(\w+) (.+)$/.exec(text);if(match&&name(match[1])){const rest=languageText(t,match[2]);if(rest!==words(match[2]))return rest.startsWith(name(match[1]))?rest:`${name(match[1])}, ${rest}`;}
+  return words(value);
+}
+/** The commas inside "understands A, B and C but can't speak" do not separate entries. */
+export function languagesText(t,entries){
+  const joined=[];for(const entry of entries){const last=joined.at(-1);if(last&&/\bunderstands\b/i.test(last)&&!/\bspeak\b/i.test(last))joined[joined.length-1]=`${last}, ${entry}`;else joined.push(entry);}
+  return joined.map(entry=>languageText(t,entry)).join(', ');
 }

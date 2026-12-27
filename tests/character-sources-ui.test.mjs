@@ -50,3 +50,8 @@ test('one box selects a whole module, shows a partial selection and keeps the ot
   b.checked=false;b.onchange();assert.deepEqual(writes.at(-1),['s1','s2','a']);assert.equal(all.indeterminate,true);
   all.checked=false;all.onchange();assert(root.textContent.includes('characterSources.none'),'the 2014 SRD alone offers nothing in 2024');
 });
+test('the packs of the SRD are named by the system and those of a module by the module',()=>{
+  const packs=[{id:'s1',name:'SRD / Weapons',label:'Weapons',locked:true},{id:'s2',name:'SRD / Spells',label:'Spells',locked:true},{id:'a',name:'X / Weapons',label:'Weapons',folder:['Reef'],locked:true},{id:'b',name:'Y / Spells',label:'Spells',folder:['Reef'],locked:true}];
+  const root=renderCharacterSources({doc:{createElement:tag=>new Element(tag)},t:key=>`[${key}]`,snapshot:{selectedIds:[],packs},srdEditions:SRD,canEdit:true,onChange:()=>{}}),label=id=>nodes(root).find(node=>node.tagName==='label'&&node.children[0].dataset.characterSource===id).textContent;
+  assert.deepEqual(['s1','s2','a','b'].map(label),['[weapons]','[dnd5e.ui.magias]','Weapons','Spells']);
+});

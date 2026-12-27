@@ -1,5 +1,7 @@
 import {packSource} from './content-sources.js';
 
+/** The system's own packs are named in the reader's language; a module names its own. */
+const PACKS={Weapons:'weapons','Armor and Shields':'characterSources.pack.armor','Equipment and Tools':'characterSources.pack.equipment',Consumables:'consumables',Spells:'dnd5e.ui.magias',Feats:'feats','Features and Subclasses':'characterSources.pack.feature','Species and Races':'characterSources.pack.race',Backgrounds:'dnd5e.ui.antecedentes',Classes:'dnd5e.ui.classes'};
 const byText=(a,b)=>a.localeCompare(b);
 
 /**
@@ -38,7 +40,7 @@ export function renderCharacterSources({doc,t,snapshot,srdEditions={},edition=''
     if(group.packs.length>1){
       const packs=make('div','gw5-character-source-packs'),open=make('button','gw5-character-source-open');open.type='button';open.setAttribute('aria-label',t('characterSources.packs',{name}));open.setAttribute('aria-expanded','false');packs.hidden=true;
       open.onclick=()=>{packs.hidden=!packs.hidden;open.setAttribute('aria-expanded',String(!packs.hidden));};
-      for(const pack of group.packs){const row=check(pack.label,value=>{pick(pack.id,value);sync();});row.input.checked=selected.has(pack.id);row.input.dataset.characterSource=pack.id;rows.push(row);packs.append(row.label);}
+      for(const pack of group.packs){const own=group.kind==='srd'&&PACKS[pack.label],row=check(own?t(own):pack.label,value=>{pick(pack.id,value);sync();});row.input.checked=selected.has(pack.id);row.input.dataset.characterSource=pack.id;rows.push(row);packs.append(row.label);}
       head.append(open);box.append(packs);
     }else if(group.packs.length)all.input.dataset.characterSource=group.packs[0].id;
     sync();list.append(box);

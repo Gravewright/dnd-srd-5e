@@ -3,7 +3,7 @@ import {SKILLS,ABILITIES,DAMAGE_TYPES,CONDITIONS,get,numeric,signed,legendaryUse
 import {actionKind,rowValues,armorSources,weaponSources,skillSources,initiativeSources,passiveSkill,blockValues,paragraphs} from './sheet-data.js';
 import {actionBlocked,castingLevels,castingUses,choosesDamage,setRecharged} from './monster-actions.js';
 import {printedRows,printedArea,plainName,measures,spokenLanguages,SPEEDS,SENSES} from './monster-text.js';
-import {creatureText,alignmentText} from './srd-text.js';
+import {creatureText,alignmentText,languagesText} from './srd-text.js';
 import {createSheetParts,ABBR,LABEL,title} from './sheet-parts.js';
 
 const SECTIONS=[['action','monsterActionButtons'],['bonus','bonusAction'],['reaction','reaction'],['legendary','dnd5e.ui.acoes.lendarias']];
@@ -193,9 +193,8 @@ export function createMonsterSheet(env){
   }
   function senses(){
     const known=measures(d().senses,SENSES),seen=known.filter(entry=>entry.text&&!/^passive perception/i.test(entry.text)).map(entry=>entry.text);
-    const language=part=>{const id=part.toLowerCase();return api.i18n.has(`advancement.language.${id}`)?t(`advancement.language.${id}`):part;};
     return group('sheet.sensesAndLanguages',[...speeds().filter(entry=>entry.text||entry.kind!=='walk').map(entry=>entry.text?[t('sheet.speed'),entry.text]:[t('movement'+title(entry.kind)),withNote(entry)]),
-      ...known.filter(entry=>entry.kind).map(entry=>[t('sense'+title(entry.kind)),withNote(entry)]),[t('dnd5e.ui.sentidos'),seen.join(', ')],[t('sheet.passivePerception'),String(passiveSkill(d(),'perception'))],[t('advancement.languages'),spokenLanguages(d().languages).map(language).join(', ')]]);
+      ...known.filter(entry=>entry.kind).map(entry=>[t('sense'+title(entry.kind)),withNote(entry)]),[t('dnd5e.ui.sentidos'),seen.join(', ')],[t('sheet.passivePerception'),String(passiveSkill(d(),'perception'))],[t('advancement.languages'),languagesText(t,spokenLanguages(d().languages))]]);
   }
   /** The printed text stays stored; edit mode is where it is read and changed whole. */
   function printed(){

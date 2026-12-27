@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {CONDITIONS,DAMAGE_TYPES,derive} from '../rules.js';
 import {blockValues,passiveSkill,paragraphs,readingBlocks} from '../sheet-data.js';
-import {alignmentText,castingText,creatureText,durationText,rangeText} from '../srd-text.js';
+import {abilitiesText,alignmentText,castingText,categoryText,creatureText,durationText,languagesText,rangeText} from '../srd-text.js';
 import {measures,plainName,printedArea,printedEntries,printedRows,spokenLanguages,SENSES,SPEEDS} from '../monster-text.js';
 
 const read=path=>JSON.parse(readFileSync(new URL('../'+path,import.meta.url)));
@@ -92,7 +92,20 @@ test('printed SRD values read in each language and an unknown one stays as writt
   const t=(key,values={})=>read('locales/pt-BR.json')[key].replace(/\{(\w+)\}/g,(_,name)=>values[name]);
   assert.equal(durationText(t,'Concentration, up to 1 minute'),'Concentração, até 1 minuto');
   assert.equal(castingText(t,{casting_time:'1 reaction, which you take when you',description:'Casting Time: 1 reaction, which you take when you\nare hit by an attack\nRange: Self'}),'Reação, when you are hit by an attack');
-  assert.equal(rangeText(t,'20/60 ft.'),'20/60 pés');assert.equal(rangeText(t,'1 mile'),'1 mile');assert.equal(creatureText(t,'Beast (swarm)'),'Fera (swarm)');assert.equal(creatureText(t,'homebrew thing'),'homebrew thing');
+  assert.equal(rangeText(t,'20/60 ft.'),'20/60 pés');assert.equal(rangeText(t,'1 mile'),'1 milha');assert.equal(rangeText(t,'500 miles'),'500 milhas');assert.equal(rangeText(t,'Self (60--foot cone)'),'Pessoal (cone de 60 pés)');assert.equal(rangeText(t,'Sight'),'À vista');assert.equal(rangeText(t,'near the altar'),'near the altar');assert.equal(creatureText(t,'Beast (swarm)'),'Fera (swarm)');assert.equal(creatureText(t,'homebrew thing'),'homebrew thing');
+});
+
+test('languages, item categories and abilities follow the reader and keep names the SRD gives',()=>{
+  const messages=read('locales/pt-BR.json'),t=(key,values={})=>messages[key].replace(/\{(\w+)\}/g,(_,name)=>values[name]),line=text=>languagesText(t,spokenLanguages(text));
+  assert.equal(line('common, custom 5 other languages'),'Comum, mais 5 idiomas');
+  assert.equal(line(' any one language (usually Common)'),'Qualquer idioma (em geral, Comum)');
+  assert.equal(line(" understands Abyssal, Celestial, Infernal, and Primordial but can't speak"),'Entende Abissal, Celestial, Infernal, Primordial, mas não fala');
+  assert.equal(line('abyssal Telepathy 120 ft.'),'Abissal, Telepatia 120 pés');
+  assert.equal(line('goblin Worg'),'goblin Worg');assert.equal(line(''),'');
+  for(const {name,data}of books)assert.doesNotMatch(line(data.languages),/\b(?:languages|life|speak them|creator)\b/i,`${name}: ${data.languages}`);
+  assert.equal(categoryText(t,'wondrous'),'Item maravilhoso');assert.equal(categoryText(t,'homebrew'),'homebrew');
+  assert.equal(abilitiesText(t,'str, dex'),'Força, Destreza');assert.equal(abilitiesText(t,'luck'),'luck');
+  for(const edition of ['2014','2024'])for(const {type,name,data}of read(`compendiums/${edition}.json`).packs.flatMap(pack=>pack.entries))if(type==='equipment'&&data.category)assert.notEqual(categoryText(t,data.category),data.category,name);
 });
 
 test('names the sheet builds from data exist in every language',()=>{
