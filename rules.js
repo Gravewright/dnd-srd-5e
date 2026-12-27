@@ -9,7 +9,7 @@ export function skillAbility(d,skill,override) {
 export function skillModifier(d,skill,override) {
   const ability=skillAbility(d,skill,override),multiplier=get(d,`skills.${skill}.expert`,false)?2:get(d,`skills.${skill}.prof`,false)?1:0;
   const modifier=get(d,`abilities.${ability}.mod`,null);
-  return (modifier===null?mod(effectiveAbilityScore(d,ability)):numeric(modifier))+numeric(d.prof)*multiplier;
+  return (modifier===null?mod(effectiveAbilityScore(d,ability)):numeric(modifier))+numeric(d.prof)*multiplier+numeric(get(d,`skills.${skill}.adjustment`,0));
 }
 const blocked = new Set(['__proto__','prototype','constructor']);
 export const CONDITIONS=['blinded','charmed','deafened','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious','surprised'];

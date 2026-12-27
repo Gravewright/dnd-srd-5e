@@ -65,3 +65,16 @@ test('blocks split across PDF pages keep the official text and values',()=>{
  ])assert.ok(text(edition,name).includes(printed),name);
  for(const {name,data} of read('compendiums/monsters-2024.json').packs[0].entries)assert.doesNotMatch(data.traits,/MOD SAVE/,name);
 });
+
+test('every printed skill bonus of both editions is the one the sheet rolls',()=>{
+  const names={'Animal Handling':'animal_handling','Sleight of Hand':'sleight_of_hand'};let checked=0,adjusted=0;
+  for(const edition of ['2014','2024'])for(const entry of JSON.parse(readFileSync(new URL(`../compendiums/monsters-${edition}.json`,import.meta.url))).packs[0].entries){
+    const line=entry.data.description.replace(/\s+/g,' ').replace(/[−–]/g,'-').match(/\bSkills ((?:[A-Z][a-z]+(?: of Hand| Handling)? [+-]\d+(?:, )?)+)/);if(!line)continue;
+    const d=derive(structuredClone(entry.data),'monster',schema,edition);
+    for(const [,name,bonus]of line[1].matchAll(/([A-Z][a-z]+(?: of Hand| Handling)?) ([+-]\d+)/g)){
+      const skill=names[name]||name.toLowerCase();checked++;adjusted+=d.skills[skill].adjustment?1:0;
+      assert.equal(d.skills[skill].bonus,Number(bonus),`${entry.name} (${edition}): ${name}`);
+    }
+  }
+  assert.deepEqual([checked,adjusted],[810,10]);
+});

@@ -301,6 +301,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -329,6 +332,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -357,6 +363,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -385,6 +394,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -413,6 +425,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -441,6 +456,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -469,6 +487,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -497,6 +518,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -525,6 +549,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -553,6 +580,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -581,6 +611,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -609,6 +642,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -637,6 +673,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -665,6 +704,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -693,6 +735,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -721,6 +766,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -749,6 +797,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         },
@@ -777,6 +828,9 @@
                 "wis",
                 "cha"
               ]
+            },
+            "adjustment": {
+              "type": "number"
             }
           }
         }

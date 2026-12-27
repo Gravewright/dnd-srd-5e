@@ -183,6 +183,24 @@ def creature(data):
     return {'type': kind, 'tags': [tag for tag in tags if tag != 'any race']}
 
 
+SKILLS = ('Acrobatics', 'Animal Handling', 'Arcana', 'Athletics', 'Deception', 'History', 'Insight', 'Intimidation',
+          'Investigation', 'Medicine', 'Nature', 'Perception', 'Performance', 'Persuasion', 'Religion', 'Sleight of Hand',
+          'Stealth', 'Survival')
+
+
+def skills(data):
+    """Record how far a printed skill bonus is from the calculated one."""
+    result = {key: {name: value for name, value in row.items() if name != 'adjustment'} for key, row in data['skills'].items()}
+    line = re.search(rf'\bSkills ((?:(?:{"|".join(SKILLS)}) [+-]\d+(?:, )?)+)', flat(data['description']).replace('–', '-'))
+    for name, bonus in re.findall(rf'({"|".join(SKILLS)}) ([+-]\d+)', line[1] if line else ''):
+        row = result[name.lower().replace(' ', '_')]
+        score = data['abilities'][row['ability']]['score']
+        difference = int(bonus) - (score - 10) // 2 - data['prof'] * (2 if row['expert'] else 1 if row['prof'] else 0)
+        if difference:
+            row['adjustment'] = difference
+    return result
+
+
 def legendary(data):
     """Uses per turn and per day, with the higher number the block gives in its lair."""
     result = {'legendary_actions_enabled': 0, 'legendary_resistance': 0}
@@ -295,6 +313,7 @@ def convert(entry):
     data.update(creature(data))
     data.update(defenses(data))
     data.update(legendary(data))
+    data['skills'] = skills(data)
 
 
 def main():
