@@ -114,7 +114,7 @@ test('real system activation registers translations for mounts and reopening, th
   assert.deepEqual(eventNames,['compendiums.changed']);
   system.register({register:(domain,options)=>registrations.push([domain,options.mode,typeof options.mount])});
   assert.deepEqual(registrations,[['actor.sheet','replace','function'],['item.sheet','replace','function'],
-    ['chat.log','augment','function'],['combat.tracker','replace','function'],
+    ['chat.log','augment','function'],['scene.overlay','augment','function'],['combat.tracker','replace','function'],
     ['scene.controls','augment','function']]);
   const first=new Lifetime(),reopened=new Lifetime();
   t.after(()=>first.close());t.after(()=>reopened.close());

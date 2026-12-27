@@ -22,8 +22,8 @@ from waiting import until
 CAST = {'2014': ['Adult Red Dragon', 'Lich', 'Goblin', 'Hydra', 'Ghoul'], '2024': ['Adult Red Dragon', 'Lich', 'Goblin Warrior', 'Hydra', 'Ghoul']}
 
 
-def login(browser, seed, who):
-    context = browser.new_context(viewport={'width': 1500, 'height': 1100})
+def login(browser, seed, who, device=None):
+    context = browser.new_context(**(device or {'viewport': {'width': 1500, 'height': 1100}}))
     context.add_cookies([{**seed['sessions'][who], 'url': seed['base']}])
     page = context.new_page()
     page.errors = []
@@ -43,6 +43,8 @@ def dismiss_entry(page):
 
 
 class Table:
+    places = {}
+
     def __init__(self, gm, seed, edition, output):
         self.gm, self.seed, self.edition, self.output = gm, seed, edition, output
         self.actors, self.tokens = {}, {}
@@ -64,7 +66,7 @@ class Table:
         self.actors.update(heroes)
         for index, (name, actor) in enumerate(self.actors.items()):
             self.tokens[name] = self.js('const r=await g.tokens.place({mapId:args.scene,actorId:args.actor,gridX:args.x,gridY:args.y});return r.createdIds[0];',
-                                        {'scene': seed['scene'], 'actor': actor, 'x': 1 + index * 2, 'y': 8})
+                                        {'scene': seed['scene'], 'actor': actor, **dict(zip('xy', self.places.get(name, (1 + index * 2, 8))))})
 
     def choose_edition(self):
         """Select the 2024 rules the way the settings window does."""

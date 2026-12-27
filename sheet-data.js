@@ -71,6 +71,10 @@ export function rowValues(d,item,path){
       const formula=attempt(()=>spell?spellFormula(d,item,{}):rollFormula({id:`feature.${kind}`,formula:'0'},{...d,effects:[],features:[],inventory:[],weapons:[],equipment:[]},{item}));
       if(formula)result.damage={kind,formula:shortFormula(formula),type:kind==='damage'?data.damage_type||'':'',action:`${prefix}.${kind}`};
     }
+    // A spell whose text names each part shows them all; only the total can be rolled from the row.
+    const typed=spell?[...(data.mechanics?.parts||[]),...(data.mechanics?.saveParts||[])].filter(part=>part.formula!=='0'):[];
+    if(typed.length>1)result.damage={kind:'damage',formula:'',type:'',action:result.damage?.action||null,parts:typed.map(part=>({formula:shortFormula(part.formula),type:part.type,choice:part.choice||null}))};
+    else if(typed[0]?.choice)result.damage={...(result.damage||{kind:'damage',formula:shortFormula(typed[0].formula),action:null}),type:'',choice:typed[0].choice};
   }
   if(tracksUses(item))result.uses={kind:'uses',value:numeric(data.uses.value),max:numeric(data.uses.max)};
   else if(item?.type==='consumable')result.uses={kind:'quantity',value:quantityOf(item)};

@@ -110,7 +110,7 @@ test('a player targets only delivered tokens and learns no hidden name or hit po
   const reads=[],read=client.api.actors.sheet;client.api.actors.sheet=(id,...args)=>{reads.push(id);return read(id,...args);};
   const ui=createActivityUI(client,{schemas:{character:schema},chatRolls:{add(){}}},()=>{const window=doc.createElement('window');doc.root.append(window);return window;});
   await ui.open({doc,id:action.id});
-  const names=doc.querySelectorAll('strong').map(node=>node.textContent);
+  const names=doc.querySelectorAll('strong,label').filter(node=>node.tagName==='strong'||node.children.some(child=>'gw5TargetMark' in child.dataset)).map(node=>node.textContent);
   assert.ok(names.includes('combat.unknownCombatant'));
   assert.equal(names.length,world.tokens.length);
   assert.ok(doc.querySelectorAll('span').some(node=>node.textContent==='activityGMApplies'));

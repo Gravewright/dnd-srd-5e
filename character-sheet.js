@@ -91,12 +91,18 @@ export function createCharacterSheet(env){
     const ability=ABILITIES.includes(entry.data?.spell_ability)?entry.data.spell_ability:d().spell?.ability||'int';
     return lists.sources(node,()=>path==='weapons'?weaponSources(d(),entry):plain(spellSources(d(),hit.kind==='attack'?'spell.attack':'spell.dc',ability),hit.kind!=='attack'));
   }
-  function damageCell(entry,path,values){
-    if(!values.damage)return null;const {damage:hit}=values,word=hit.kind==='damage'?damageType(hit.type).toLocaleLowerCase(api.i18n.locale):t(hit.kind==='healing'?'sheet.healing':'sheet.temporaryShort');
-    const node=control('gw5-roll',`${t(hit.kind==='damage'?'damage':hit.kind==='healing'?'rollHealing':'temporary')} · ${entry.name}`,()=>roll(hit.action,latest(path,entry.id)),{disabled:!can()});
-    node.append(el('b','',hit.formula),doc.createTextNode(` ${word}`));node.title=`${hit.formula} ${word}`;return node;
+  /** Formula and type of every part of the damage, two words each. */
+  function damageWords(hit){
+    const word=part=>hit.kind!=='damage'?t(hit.kind==='healing'?'sheet.healing':'sheet.temporaryShort'):part.choice?.length>2?t('sheet.chosenType'):(part.choice||[part.type]).map(id=>damageType(id).toLocaleLowerCase(api.i18n.locale)).join('/');
+    return (hit.parts||[hit]).map(part=>[part.formula,word(part)]);
   }
-  const words=values=>values.damage?`${values.damage.formula} ${values.damage.kind==='damage'?damageType(values.damage.type):t(values.damage.kind==='healing'?'sheet.healing':'sheet.temporaryShort')}`:'';
+  function damageCell(entry,path,values){
+    if(!values.damage)return null;const {damage:hit}=values,shown=damageWords(hit);
+    if(!hit.action)return shown.map(([formula,word])=>`${formula} ${word}`).join(' + ');
+    const node=control('gw5-roll',`${t(hit.kind==='damage'?'damage':hit.kind==='healing'?'rollHealing':'temporary')} · ${entry.name}`,()=>roll(hit.action,latest(path,entry.id)),{disabled:!can()});
+    shown.forEach(([formula,word],index)=>node.append(...(index?[doc.createTextNode(' + ')]:[]),el('b','',formula),doc.createTextNode(` ${word}`)));node.title=shown.map(row=>row.join(' ')).join(' + ');return node;
+  }
+  const words=values=>values.damage?damageWords(values.damage).map(row=>row.join(' ')).join(' + '):'';
   function usesCell(entry,path,values){
     if(!values.uses)return null;const {uses}=values,quantity=uses.kind==='quantity';
     return amount({label:`${t(quantity?'quantity':'remainingUses')} · ${entry.name}`,text:quantity?`×${uses.value}`:`${uses.value}/${uses.max}`,current:uses.value,key:`uses-${entry.id}`,apply:typed=>update(path,entry.id,row=>{const value=Math.trunc(applyAmount(uses.value,typed,quantity?1000000:uses.max));if(quantity)row.quantity=value;else setUses(row,value);})});

@@ -161,9 +161,10 @@ const tooLarge=(d,maximum)=>{const own=SIZES.indexOf(String(d?.size||'').toLower
 // --- Conditions -------------------------------------------------------------
 
 /** Condition groups one target receives. `failed` answers the saving throw, null before it. */
-export function conditionGroups(activity,{failed=null,total=null,dc=null,instead=false,extra=[]}={}){
+export function conditionGroups(activity,{failed=null,total=null,dc=null,instead=false,extra=[],choice=null}={}){
   if(instead)return list(activity.instead);
-  let groups=list(activity.conditions).filter(group=>group.on!=='failure'||failed===true);
+  const chosen=Number.isInteger(choice)?list(activity.choices).slice(choice,choice+1):[];
+  let groups=[...list(activity.conditions),...chosen].filter(group=>group.on!=='failure'||failed===true);
   groups=[...groups,...extra.flatMap(index=>list(activity.extra?.[index]?.conditions))];
   const margin=activity.margin;
   if(margin&&failed===true&&Number.isFinite(total)&&Number.isFinite(dc)&&total<=dc-margin.by){
@@ -172,7 +173,7 @@ export function conditionGroups(activity,{failed=null,total=null,dc=null,instead
   }
   if(failed===true&&(activity.repeat||activity.second))groups=groups.map(group=>group.on==='failure'?{...group,
     save:{ability:activity.saveAbility,dc,when:activity.repeat||'end'},...(activity.second?{second:list(activity.second.conditions)}:{})}:group);
-  return groups;
+  return groups.map(group=>group.save&&!group.save.dc?{...group,save:{...group.save,dc}}:group);
 }
 /** SRD durations as the clocks the tracker already counts. One minute is ten rounds. */
 export function conditionClock(until,{sourceTokenId,sourceActorId,targetTokenId,currentTokenId}={}){
@@ -181,12 +182,19 @@ export function conditionClock(until,{sourceTokenId,sourceActorId,targetTokenId,
   if(until.unit!=='turn')return {type:'minutes',value:until.value*({minute:1,hour:60,day:1440}[until.unit]||1),expires:'manual'};
   const source=until.of==='source',owner=source?sourceTokenId:targetTokenId;
   // "The end of its next turn" is not the end of the turn being played now.
-  const value=until.value+(until.expires==='end'&&owner&&owner===currentTokenId?1:0);
+  const value=until.value+(until.expires==='end'&&!until.current&&owner&&owner===currentTokenId?1:0);
   return {type:'rounds',value,remaining:value,expires:until.expires,...(source?{...(sourceTokenId?{sourceTokenId}:{sourceActorId})}:{})};
 }
 export function endConditionGroup(d,group){
   const before=list(d.effects).length;d.effects=list(d.effects).filter(effect=>effect?.data?.conditionGroup!==group);return before!==d.effects.length;
 }
+/** Remove what a spell left on this creature once nobody concentrates on it any more. */
+export function endCast(d,castId){
+  const before=list(d.effects).length;
+  d.effects=list(d.effects).filter(effect=>effect?.data?.castId!==castId||!(effect.data.bound||list(effect.data.second).some(group=>group.bound)));
+  return before!==d.effects.length;
+}
+export const boundGroups=groups=>groups.some(group=>group.bound||list(group.second).some(row=>row.bound));
 /** Add the groups to one sheet as effects. Returns what the creature took and what it resisted. */
 export function applyConditionGroups(d,groups,context){
   const result={applied:[],immune:[],tooLarge:[]};
@@ -204,6 +212,7 @@ export function applyConditionGroups(d,groups,context){
         ...(context.edition?{rulesEdition:context.edition}:{}),category:'condition',description:context.description||'',conditionId:id,modifiers:[],
         duration:conditionClock(group.until,context),conditionGroup:key,conditionOrigin:context.origin,
         ...(context.sourceTokenId?{sourceTokenId:context.sourceTokenId}:{}),
+        ...(context.castId?{castId:context.castId}:{}),...(group.bound?{bound:true}:{}),
         ...(group.escapeDC?{escapeDC:group.escapeDC}:{}),...(group.save?{repeatSave:group.save}:{}),
         ...(group.second?{second:group.second}:{})}});
       result.applied.push(id);
@@ -218,7 +227,7 @@ export function resolveRepeat(d,group,success,context){
   endConditionGroup(d,group);
   if(success)return {applied:[],immune:[],tooLarge:[],ended:true};
   return {...applyConditionGroups(d,effect.data.second,{...context,origin:effect.data.conditionOrigin,description:effect.data.description,
-    itemName:effect.name.split(' · ').slice(1).join(' · '),sourceTokenId:effect.data.sourceTokenId,edition:effect.data.rulesEdition}),ended:true};
+    itemName:effect.name.split(' · ').slice(1).join(' · '),sourceTokenId:effect.data.sourceTokenId,castId:effect.data.castId,edition:effect.data.rulesEdition}),ended:true};
 }
 
 // --- Compendium ---------------------------------------------------------------

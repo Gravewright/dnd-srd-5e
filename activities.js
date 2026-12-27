@@ -1,6 +1,6 @@
 import {matchesEdition} from './edition.js';
 /** Package-owned activities. Authored descriptions never determine mechanics. */
-import {tracksUses,ABILITIES,CONDITIONS,DAMAGE_TYPES,RuleError,SKILLS,consumeItem,criticalFormula,spellCast,spellRollKind,spellSaveDC,rollFormula} from './rules.js';
+import {ABILITIES,CONDITIONS,DAMAGE_TYPES,RuleError,SKILLS,consumeItem,criticalFormula,get,numeric,spellCast,spellRollKind,spellSaveDC,rollFormula,tracksUses} from './rules.js';
 import {chosenDamage,spendAction,spendCasting} from './monster-actions.js';
 
 export const ACTIVITY_COLLECTIONS=['weapons','attacks','spells','features','inventory','equipment','monsterActions'];
@@ -22,27 +22,38 @@ const OPEN_TYPES=['','attack','chosen','choice'];
 const rows=(value,limit,check)=>{if(!Array.isArray(value)||value.length>limit)invalid();value.forEach(check);return structuredClone(value);};
 const part=row=>{
   formula(row?.formula);if(![...DAMAGE_TYPES,...OPEN_TYPES].includes(row.type))invalid();
+  for(const key of ['perSlot','cantrip'])if(row[key]!==undefined&&!/^\d{1,2}d\d{1,3}$/.test(row[key]))invalid();
   if(row.choice!==undefined)rows(row.choice,13,type=>{if(!DAMAGE_TYPES.includes(type))invalid();});
 };
 const group=row=>{
   rows(row?.ids,8,id=>{if(!CONDITIONS.includes(id))invalid();});
   if(row.until!==undefined&&(!['turn','minute','hour','day'].includes(row.until?.unit)||!Number.isInteger(row.until.value)||row.until.value<1||row.until.value>1000))invalid();
 };
-/** Mechanics only stat block activities carry. Absent keys stay absent. */
+export const AREA_SHAPES=['sphere','cylinder','cone','cube','square','line','emanation'];
+const feet=(value,limit=1000)=>Number.isInteger(value)&&value>0&&value<=limit;
+function area(row){
+  if(!AREA_SHAPES.includes(row?.shape)||!feet(row.size)||row.shape==='line'&&!feet(row.width))invalid();
+  for(const key of ['width','space','perSlot'])if(row[key]!==undefined&&!feet(row[key]))invalid();
+  if(row.count!==undefined&&!feet(row.count,20))invalid();
+  return structuredClone(row);
+}
+/** Mechanics only stat blocks and spells carry. Absent keys stay absent. */
 function detailed(row){
   const result={};
   if(row.parts!==undefined)result.parts=rows(row.parts,8,part);
   if(row.saveParts!==undefined)result.saveParts=rows(row.saveParts,8,part);
   if(row.alternatives!==undefined)result.alternatives=rows(row.alternatives,8,option=>{if(typeof option?.text!=='string')invalid();rows(option.parts,8,part);});
   if(row.extra!==undefined)result.extra=rows(row.extra,8,option=>{if(typeof option?.text!=='string')invalid();rows(option.parts||[],8,part);rows(option.conditions||[],8,group);});
-  for(const key of ['conditions','instead'])if(row[key]!==undefined)result[key]=rows(row[key],8,group);
+  for(const key of ['conditions','instead','choices'])if(row[key]!==undefined)result[key]=rows(row[key],8,group);
   if(row.second!==undefined)result.second={...row.second,conditions:rows(row.second?.conditions,8,group)};
   if(row.margin!==undefined){if(!Number.isInteger(row.margin?.by)||row.margin.by<1)invalid();result.margin={...row.margin,conditions:rows(row.margin.conditions,8,group)};}
   if(row.saveOptions!==undefined)result.saveOptions=rows(row.saveOptions,6,ability=>{if(!ABILITIES.includes(ability))invalid();});
   if(row.repeat!==undefined){if(!['end','event'].includes(row.repeat))invalid();result.repeat=row.repeat;}
   if(row.check!==undefined){if(!Object.hasOwn(SKILLS,row.check))invalid();result.check=row.check;}
   if(typeof row.labelKey==='string'&&/^[a-zA-Z.]{1,64}$/.test(row.labelKey))result.labelKey=row.labelKey;
-  for(const key of ['always','area'])if(row[key]===true)result[key]=true;
+  for(const key of ['always','area','longer'])if(row[key]===true)result[key]=true;
+  if(row.template!==undefined)result.template=area(row.template);
+  for(const key of ['only','excludes'])if(row[key]!==undefined)result[key]=rows(row[key],16,word=>{if(typeof word!=='string'||!/^[a-z]{2,20}$/.test(word))invalid();});
   return result;
 }
 function explicitActivity(row,index) {
@@ -65,31 +76,60 @@ function explicitActivity(row,index) {
     ...(row.saveDC?{saveDC:row.saveDC}:{}),...detailed(row),derived:false};
 }
 
-export function deriveActivities(item,{collection}={}) {
+/** What the compendium text of a spell adds to its plain roll, and the effects that come later. */
+function spellActivities(base,item,mechanics){
+  if(!mechanics||typeof mechanics!=='object'||Array.isArray(mechanics))return [base];
+  const {more=[],noDamage}=mechanics,extra=detailed(mechanics),typed=Boolean(extra.parts?.length);
+  if(mechanics.saveAbility&&!ABILITIES.includes(mechanics.saveAbility)||mechanics.onSave&&!['half','none','full'].includes(mechanics.onSave)||!Array.isArray(more)||more.length>8)invalid();
+  const main={...base,...extra,
+    ...(mechanics.attack===true?{attack:true}:{}),...(Object.hasOwn(mechanics,'saveAbility')?{saveAbility:mechanics.saveAbility||null}:{}),
+    ...(typed?{damageKind:'damage'}:noDamage===true?{damageKind:null}:{}),...(mechanics.onSave?{onSave:mechanics.onSave}:{})};
+  return [main,...more.map((row,index)=>({...explicitActivity({...row,id:`later-${index+1}`,label:base.label,kind:'spell',cost:{kind:'none'}},index),labelKey:'spellLater'}))];
+}
+/** Rays or darts one casting creates, each with a target of its own. */
+export function projectileCount(item,data,{slotLevel}={}){
+  const {unit,count}=item?.data?.formulaProfile||{};
+  if(!unit||!Number.isInteger(count?.base))return 0;
+  const steps=count.scalingmode==='cantrip'?(count.thresholds||[5,11,17]).filter(level=>numeric(data?.level)>=level).length
+    :Math.max(0,numeric(slotLevel,numeric(item.data.level))-numeric(count.baseLevel,numeric(item.data.level)));
+  return Math.min(40,count.base+steps*numeric(count.increment));
+}
+
+export function deriveActivities(item,{collection,mechanics}={}) {
   const data=item?.data||{},rows=data.activities;
   if(rows!==undefined&&(!Array.isArray(rows)||rows.length>16))invalid();
   if(rows?.length){const result=rows.map(explicitActivity);if(new Set(result.map(row=>row.id)).size!==result.length)invalid();return result;}
   const kind=['weapons','attacks'].includes(collection)||item?.type==='weapon'?'weapon':collection==='spells'||item?.type==='spell'?'spell':'feature';
   const rollKind=spellRollKind(item),save=String(data.resolution||'').match(/^save_(str|dex|con|int|wis|cha)$/)?.[1]||null;
   const hasRoll=Boolean(data.damage||data.healingFormula||data.formulaProfile?.kind||data.breathWeapon?.scale);
-  return [{id:'default',label:String(item?.name||'').slice(0,120),kind,
+  const base={id:'default',label:String(item?.name||'').slice(0,120),kind,
     attack:kind==='weapon'||/^attack_(melee|ranged)$/.test(data.resolution||''),saveAbility:save,
     damageKind:hasRoll&&rollKind!=='manual'?rollKind:null,damageType:DAMAGE_TYPES.includes(data.damage_type)?data.damage_type:'',
     onSave:['half','none','full'].includes(data.onSave)?data.onSave:'manual',
-    cost:{kind:kind==='spell'?'spell':tracksUses(item)?'uses':item?.type==='consumable'?'quantity':'none',amount:1},derived:true}];
+    cost:{kind:kind==='spell'?'spell':tracksUses(item)?'uses':item?.type==='consumable'?'quantity':'none',amount:1},derived:true};
+  return kind==='spell'?spellActivities(base,item,data.mechanics||mechanics):[base];
 }
 
 const openType=type=>OPEN_TYPES.includes(type);
 /** Damage types the player still has to name for this roll. */
-export function damageChoice(activity,data,{alternative=null,extra=[]}={}){
-  const open=[...damageParts(activity,{alternative,extra}).map(entry=>entry.part),...(activity.saveParts||[])].filter(part=>openType(part.type)&&activity.damageKind==='damage');
+export function damageChoice(activity,data,{alternative=null,extra=[],raised=true}={}){
+  // A part that only a higher slot adds asks nothing while the slot is the spell's own.
+  const open=[...damageParts(activity,{alternative,extra}).map(entry=>entry.part),...(activity.saveParts||[])].filter(part=>openType(part.type)&&activity.damageKind==='damage'&&(raised||part.formula!=='0'));
   if(!open.length)return null;
-  return {options:open.find(part=>part.choice)?.choice||DAMAGE_TYPES,value:open.some(part=>part.type==='chosen')?chosenDamage(data):''};
+  return {required:open.some(part=>part.choice),options:open.find(part=>part.choice)?.choice||DAMAGE_TYPES,value:open.some(part=>part.type==='chosen')?chosenDamage(data):''};
 }
 function damageParts(activity,{alternative=null,extra=[]}={}){
   const main=Number.isInteger(alternative)?activity.alternatives?.[alternative]?.parts:activity.parts;
   if(!main&&Number.isInteger(alternative))invalid();
   return [...(main||[]).map((part,index)=>({part,first:index===0,alternative:Number.isInteger(alternative)})),...extra.flatMap(index=>activity.extra?.[index]?.parts||[]).map(part=>({part}))];
+}
+/** The dice of one part once the slot, the caster level and the ability modifier are known. */
+function grown(part,data,item,{slotLevel}={}){
+  const terms=part.formula==='0'?[]:[part.formula],level=numeric(item?.data?.level);
+  const steps=part.perSlot?Math.max(0,numeric(slotLevel,level)-level):part.cantrip?[5,11,17].filter(value=>numeric(data.level)>=value).length:0;
+  if(steps){const [,count,faces]=/^(\d+)d(\d+)$/.exec(part.perSlot||part.cantrip);terms.push(`${count*steps}d${faces}`);}
+  if(part.mod===true){const ability=item?.data?.spell_ability;terms.push(String(ABILITIES.includes(ability)?get(data,`abilities.${ability}.mod`,0):numeric(data.spell?.mod)));}
+  return terms.join(' + ').replace(/\+ -/g,'- ');
 }
 /** One expression for every damage type of a hit, and where each part sits inside it. */
 export function damagePlan(activity,data,item,options={}){
@@ -102,16 +142,21 @@ export function damagePlan(activity,data,item,options={}){
   };
   let expression='';const spans=[];
   const add=(text,entry)=>{if(expression)expression+=' + ';const start=expression.length;expression+=text;spans.push({start,end:expression.length,...entry});};
-  for(const {part,first,alternative}of damageParts(activity,options)){
+  const spell=activity.kind==='spell';
+  const listed=damageParts(activity,options).map(entry=>spell?{...entry,part:{...entry.part,formula:grown(entry.part,data,item,options)}}:entry).filter(entry=>entry.part.formula);
+  for(const [index,{part,first:printed,alternative}]of listed.entries()){
+    const first=spell?index===0:printed;
     if(first){
-      const weapon=activity.kind==='weapon',id=weapon?'weapon.damage':`activity.${activity.damageKind}`;
+      const weapon=activity.kind==='weapon',id=weapon?'weapon.damage':spell?`spell.${activity.damageKind}`:`activity.${activity.damageKind}`;
       const own=weapon&&!alternative&&typeof item.data?.damage==='string'&&item.data.damage.trim();
-      const text=rollFormula({id,formula:own||part.formula},data,{...options,critical,item});
+      const text=rollFormula({id,formula:own||part.formula},data,{...options,critical,slotLevel:undefined,
+        // The parts replace the single formula stored on the spell, so its bonuses still find the roll.
+        item:spell?{...item,data:{...item.data,damage:part.formula,healingFormula:'',formulaProfile:null}}:item});
       add(`max(0, ${text})`,{group:'main',type:own&&DAMAGE_TYPES.includes(item.data.damage_type)?item.data.damage_type:type(part),open:true});
     }else add(critical?criticalFormula(part.formula):formula(part.formula),{group:'main',type:type(part)});
   }
   // Damage behind the saving throw of a hit is not the attack's own damage, so a critical hit leaves it alone.
-  for(const part of activity.saveParts||[])add(formula(part.formula),{group:'save',type:type(part)});
+  for(const part of activity.saveParts||[])add(formula(spell?grown(part,data,item,options):part.formula),{group:'save',type:type(part)});
   if(!spans.length)invalid();
   return {expression,spans,critical};
 }
@@ -159,7 +204,7 @@ export function consumeActivity(data,item,activity,options={}) {
   if(options.casting){
     const owner=(data.monsterActions||[]).find(row=>row.id===options.casting.itemId);if(!owner)throw new RuleError('activity_item_missing');
     spendCasting(data,owner,options.casting);
-    if(item.data?.concentration)spellCast(data,item,{slotLevel:options.slotLevel,free:true,edition:options.edition});
+    if(item.data?.concentration&&activity.id==='default')spellCast(data,item,{slotLevel:options.slotLevel,free:true,castId:options.castId,edition:options.edition});
     return data;
   }
   if((data.monsterActions||[]).includes(item)||(data.attacks||[]).includes(item)){if(!activity.labelKey)spendAction(data,item);return data;}

@@ -2,8 +2,9 @@
  * Each native command is atomic; the whole multi-document activity is not.
  * Prepared payloads and UUIDs survive lost replies and failed checkpoints.
  */
-import {deriveActivities,findActivityItem,activityFormula,activitySaveDC,consumeActivity,damageAmounts,damagePlan} from './activities.js';
-import {applyConditionGroups,conditionGroups,monsterSpell,resolveRepeat} from './monster-actions.js';
+import {deriveActivities,findActivityItem,activityFormula,activitySaveDC,consumeActivity,damageAmounts,damagePlan,projectileCount} from './activities.js';
+import {cleanResults,cleanShared} from './shared-action.js';
+import {applyConditionGroups,boundGroups,conditionGroups,monsterSpell,resolveRepeat} from './monster-actions.js';
 import {damage,damageSource,heal,grantTemporaryHP,automaticFailure,legendaryUses,scaleParts,RuleError,CONDITIONS} from './rules.js';
 import {rollResult} from './automation.js';
 
@@ -13,7 +14,7 @@ const part=value=>{if(typeof value!=='string'||!value||value.length>100)throw fa
 const uuid=()=>crypto.randomUUID();
 const context=value=>({actorId:part(value?.actorId)&&value.actorId,tokenId:value.tokenId||null,sceneId:value.sceneId||null});
 
-export function createActivityController({api,storage,signal,derive=data=>data,t=key=>key}) {
+export function createActivityController({api,storage,signal,derive=data=>data,t=key=>key,onBind=()=>{}}) {
   const indexKey='activities.index';
   let queue=Promise.resolve();
   const serial=fn=>{const pending=queue.then(fn,fn);queue=pending.catch(()=>{});return pending;};
@@ -66,9 +67,35 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
   const indexId=row=>typeof row==='string'?row:row.id;
   const summary=action=>({id:action.id,source:copy(action.source),activity:{label:action.activity.label},createdAt:action.createdAt,messageIds:[]});
   // A stat block spell is not on the sheet: its compendium copy travels with the action.
+  /** Change a sheet outside the numbered steps. The change must be safe to repeat. */
+  async function amend(source,change){
+    for(let attempt=0;;attempt++){
+      const view=await sheet(source),data=copy(view.data),before=JSON.stringify(data);change(data);
+      if(JSON.stringify(data)===before)return;
+      try{await api.actors.saveSheet({actorId:source.actorId,tokenId:source.tokenId||null,name:view.name,version:view.version,sheetVersion:view.sheetVersion,data},{requestId:uuid(),signal});return;}
+      catch(error){if(error.code!=='conflict'||attempt===3)throw error;}
+    }
+  }
+  /** What ends with the concentration of one casting, kept on the caster's own sheet. */
+  async function bind(source,link){
+    const same=row=>row.castId===link.castId&&(link.markers?Boolean(row.markers):row.actorId===link.actorId&&(row.tokenId||null)===(link.tokenId||null));
+    let ended=false;
+    await amend(source,data=>{
+      ended=!(data.concentration?.active&&data.concentration.castId===link.castId);
+      const kept=(data.concentrationTargets||[]).filter(row=>!same(row));
+      data.concentrationTargets=[...kept,...(link.markers&&!link.markers.length?[]:[link])].slice(-64);
+    });
+    onBind(source,ended);
+  }
+  function described(item,data,{collection,activityId,mechanics,options}){
+    const activity=deriveActivities(item,{collection,mechanics}).find(row=>row.id===activityId);
+    if(!activity)return null;
+    const count=activity.kind==='spell'&&activityId==='default'?projectileCount(item,data,options):0;
+    return count>1?{...activity,projectiles:count,unit:item.data.formulaProfile.unit}:activity;
+  }
   const itemOf=(data,action)=>action.item?copy(action.item):findActivityItem(data,action);
   const conditionName=id=>t('condition'+id[0].toUpperCase()+id.slice(1));
-  async function prepare({id=uuid(),source,collection,itemId,activityId='default',options={},spell}) {
+  async function prepare({id=uuid(),source,collection,itemId,activityId='default',options={},spell,mechanics}) {
     active();const existing=await storage.user.get(key(id));
     if(existing){await updateIndex(rows=>rows.some(row=>indexId(row)===id)?rows:[summary(existing.value),...rows].slice(0,100));return copy(existing.value);}
     source=context(source);const view=await sheet(source),data=derive(copy(view.data),view),item=findActivityItem(data,{collection,itemId});
@@ -76,9 +103,11 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     if(spell){
       cast=monsterSpell(spell,item,options.casting);
       activity=deriveActivities(cast.item,{collection:'spells'}).find(row=>activityId==='default'||row.id===activityId);
+      const count=activity?.id==='default'?projectileCount(cast.item,{level:cast.casterLevel},{slotLevel:cast.castLevel}):0;
+      if(count>1)activity={...activity,projectiles:count,unit:cast.item.data.formulaProfile.unit};
       if(activity)activity={...activity,cost:{kind:'none',amount:1},...(activity.saveAbility&&cast.dc?{saveDC:cast.dc}:{}),...(activity.attack&&cast.attack!==null?{attackFormula:`1d20 + ${cast.attack}`}:{})};
       options={...options,casting:{...options.casting,itemId},slotLevel:cast.castLevel,casterLevel:cast.casterLevel};
-    }else activity=deriveActivities(item,{collection}).find(row=>row.id===activityId);
+    }else activity=described(item,data,{collection,activityId,mechanics,options});
     if(!activity)throw fail('activity_invalid');
     const value={id,source,collection,itemId,activity,options:copy(options),createdAt:Date.now(),steps:[],
       ...(cast?{item:cast.item}:{}),itemName:item.name};
@@ -136,8 +165,9 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
   async function use(id) {
     const action=await read(id);await sheet(action.source);
     return actorStep(id,'use',action.source,data=>withConditions(data,action.source,data=>{
-      const item=itemOf(data,action);consumeActivity(data,item,action.activity,{...action.options,edition:data.rulesEdition});
-      return {used:true};
+      const item=itemOf(data,action);consumeActivity(data,item,action.activity,{...action.options,castId:id,edition:data.rulesEdition});
+      const focus=item.data?.concentration&&data.concentration?.active&&data.concentration.sourceId===item.id?data.concentration.castId:null;
+      return {used:true,...(focus?{castId:focus}:{})};
     }));
   }
   async function roll(id,phase,{target,options={}}={}) {
@@ -146,7 +176,10 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     if(phase==='attack'&&!action.activity.attack||phase==='damage'&&!action.activity.damageKind||phase==='save'&&!action.activity.saveAbility)throw fail('activity_invalid');
     const recipient=await targetDocument(phase==='save'?target:action.source);
     await sheet(recipient);await use(id);
-    const name=phase==='save'?`save.${recipient.documentKey}`:phase;
+    const index=options.index,one=Number.isInteger(index);
+    if(one&&(!['attack','damage'].includes(phase)||index<0||index>=(action.activity.projectiles||0)))throw fail('activity_invalid');
+    const aimed=one&&target?{target:context(target),documentKey:(await targetDocument(target)).documentKey}:{};
+    const name=phase==='save'?`save.${recipient.documentKey}`:one?`${phase}.p${index}`:phase;
     const result=await step(id,name,async()=>{
       const source=await sheet(action.source),sourceData=derive(copy(source.data),source),item=itemOf(sourceData,action);
       // Cantrips grow with the caster level the stat block prints, not with a class level.
@@ -157,7 +190,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
       return withConditions(data,recipient,data=>{
         if(phase==='save'&&automaticFailure(data,{id:`roll.save.${action.activity.saveAbility}`}))return {automaticFailure:true,dc};
         const plan=phase==='damage'&&(action.activity.parts||action.activity.saveParts)?damagePlan(action.activity,data,item,settings):null;
-        return {expression:plan?plan.expression:activityFormula(action.activity,phase,data,item,settings),
+        return {...aimed,expression:plan?plan.expression:activityFormula(action.activity,phase,data,item,settings),
           ...(plan?{plan,extra:settings.extra||[]}:{}),
           label:String(action.activity.label||t('activity')).slice(0,48),visibility:recipient.hidden?'gm':settings.visibility||'public',dc,
           ...(phase==='damage'?{source:damageSource(item,action.activity.kind)}:{}),
@@ -169,7 +202,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
       if(payload.automaticFailure)return {automaticFailure:true,success:false,total:null,dc:payload.dc};
       const message=await api.dice.roll(payload.expression,{label:payload.label,visibility:payload.visibility},{requestId,signal});
       const result=rollResult(message);
-      return {message,total:result.total,natural:result.natural??null,expression:payload.expression,
+      return {message,...(payload.target?{target:payload.target,documentKey:payload.documentKey}:{}),total:result.total,natural:result.natural??null,expression:payload.expression,
         critical:payload.critical===true,...(payload.plan?{parts:damageAmounts(payload.plan,result.result,result.total),extra:payload.extra}:{}),...(payload.source?{source:payload.source}:{}),
         ...(payload.dc!==null?{dc:payload.dc,success:result.total>=payload.dc}:{})};
     });
@@ -200,26 +233,78 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     const combat=await api.combat.state({sceneId});
     return combat.active?combat.combatants?.[combat.turn]?.token_id||null:null;
   }
-  async function apply(id,target,{multiplier=1,saveMultiplier=1,critical=false,accepted=[],conditions=false,failed,instead=false}={}) {
+  async function apply(id,target,{multiplier=1,saveMultiplier=1,critical=false,accepted=[],conditions=false,failed,instead=false,choice=null,index}={}) {
     if(![0,0.5,1,2].includes(multiplier)||![0,0.5,1,2].includes(saveMultiplier)||!Array.isArray(accepted))throw fail('activity_invalid');
     const action=await read(id);await sheet(action.source);
-    const rolled=await storage.user.get(stepKey(id,'damage')),damaged=rolled?.value.done&&action.activity.damageKind&&!instead;
+    const one=Number.isInteger(index),rolled=await storage.user.get(stepKey(id,one?`damage.p${index}`:'damage')),damaged=rolled?.value.done&&action.activity.damageKind&&!instead;
     if(!damaged&&!conditions)throw fail('activity_roll_required');
     const recipient=await targetDocument(target),saved=await outcome(id,recipient.documentKey),result=damaged?rolled.value.result:null;
     const parts=result?.parts?[...scaleParts(result.parts.filter(part=>part.group==='main'),multiplier),...scaleParts(result.parts.filter(part=>part.group==='save'),saveMultiplier)]:null;
     const amount=!damaged?0:parts?parts.reduce((sum,part)=>sum+part.amount,0):Math.max(0,Math.floor(result.total*multiplier));
-    const groups=conditions?conditionGroups(action.activity,{failed:failed??(saved?!saved.success:null),total:saved?.total??null,dc:saved?.dc??action.activity.saveDC??null,instead,extra:result?.extra||[]}):[];
+    const item=action.item||null;let owned=item,groups=[],castId;
+    if(conditions){
+      const view=await sheet(action.source),data=derive(copy(view.data),view);owned=itemOf(data,action);
+      groups=conditionGroups(action.activity,{failed:failed??(saved?!saved.success:null),total:saved?.total??null,
+        dc:saved?.dc??(action.activity.kind==='spell'?activitySaveDC(action.activity,data,owned):action.activity.saveDC??null),instead,extra:result?.extra||[],choice});
+      // A higher slot stretches these spells, so only their concentration or the GM ends them.
+      if(action.activity.longer&&Number(action.options.slotLevel)>Number(owned.data?.level))groups=groups.map(({until,...group})=>group);
+      castId=(await storage.user.get(stepKey(id,'use')))?.value.result?.castId;
+    }
     const currentTokenId=groups.length?await playedToken(action.source.sceneId):null;
-    return actorStep(id,`apply.${recipient.documentKey}`,recipient,data=>withConditions(data,recipient,data=>{
+    const done=await actorStep(id,one?`apply.p${index}`:`apply.${recipient.documentKey}`,recipient,data=>withConditions(data,recipient,data=>{
       const kind=action.activity.damageKind,taken=groups.length?applyConditionGroups(data,groups,{uuid,name:conditionName,itemName:action.item?.name||action.itemName||action.activity.label,
         description:'',edition:data.rulesEdition,origin:`${action.source.tokenId||action.source.actorId}:${action.itemId}`,sourceTokenId:action.source.tokenId,sourceActorId:action.source.actorId,
-        targetTokenId:target.tokenId||null,currentTokenId}):null;
+        targetTokenId:target.tokenId||null,currentTokenId,castId}):null;
       if(!damaged)return {applied:true,amount:0,multiplier,kind:null,documentKey:recipient.documentKey,...(taken?{conditions:taken}:{})};
       if(kind==='healing')heal(data,amount);
       else if(kind==='temporary')grantTemporaryHP(data,amount);
       else damage(data,parts||amount,{damageType:action.activity.damageType,critical,source:result.source,accepted});
       return {applied:true,amount,multiplier,kind,documentKey:recipient.documentKey,...(taken?{conditions:taken}:{})};
     }));
+    if(castId&&done.conditions?.applied.length&&boundGroups(groups))
+      await bind(action.source,{castId,sourceId:owned.id,actorId:recipient.actorId,tokenId:recipient.tokenId||null,sceneId:target.sceneId||null});
+    return done;
+  }
+  async function revise(id,change){
+    for(let attempt=0;;attempt++){
+      const saved=await record(id);
+      try{await storage.user.set(key(id),{...saved.value,...change},{expectedRevision:saved.revision});return;}
+      catch(error){if(error.code!=='conflict'||attempt===4)throw error;}
+    }
+  }
+  /** Remember where the area of this action lies. A concentration spell takes its markers with it. */
+  async function setArea(id,area){
+    const action=await read(id);await revise(id,{area});
+    const castId=(await storage.user.get(stepKey(id,'use')))?.value.result?.castId;
+    if(castId){const view=await sheet(action.source),item=itemOf(view.data,action);await bind(action.source,{castId,sourceId:item.id,sceneId:action.source.sceneId,markers:area?.markers||[]});}
+    return Boolean(castId);
+  }
+  /** Leave the rolled action on the caster's sheet, where the GM's browser finds it. */
+  async function share(id,{marks=[],text}){
+    const action=await read(id);await sheet(action.source);
+    if(action.item)throw fail('activity_invalid');
+    const rolled=cleanResults(await results(id)),message=await api.chat.send({text},{requestId:uuid()}),messageId=String(message?.id??message?.message?.id??'');
+    const entry={id,tokenId:action.source.tokenId,sceneId:action.source.sceneId,collection:action.collection,itemId:action.itemId,activityId:action.activity.id,
+      slotLevel:Number.isInteger(action.options.slotLevel)?action.options.slotLevel:null,marks:[...marks].slice(0,200),results:rolled,messageId,...(action.area?{area:action.area}:{})};
+    await amend(action.source,data=>{data.sharedActions=[entry,...(data.sharedActions||[]).filter(row=>row?.id!==id)].slice(0,5);});
+    await revise(id,{sharedAt:Date.now()});return messageId;
+  }
+  /** Take over an action a player shared. Its rolls stay as they are; its item is read from the sheet. */
+  async function adopt(value,actorId,{mechanics}={}){
+    active();const entry=cleanShared(value),source={actorId,tokenId:entry.tokenId,sceneId:entry.sceneId},view=await sheet(source),data=derive(copy(view.data),view);
+    const item=findActivityItem(data,entry),options=entry.slotLevel===null?{}:{slotLevel:entry.slotLevel},activity=described(item,data,{...entry,mechanics,options});
+    if(!activity)throw fail('activity_invalid');
+    const saved=await storage.user.get(key(entry.id));let steps=saved?.value.steps||[];
+    for(const [name,result]of Object.entries(entry.results)){
+      const address=stepKey(entry.id,name),known=await storage.user.get(address);
+      if(!known)await storage.user.set(address,{requestId:uuid(),done:true,result},{expectedRevision:null});
+      if(!steps.includes(name))steps=[...steps,name];
+    }
+    const next={id:entry.id,source,collection:entry.collection,itemId:entry.itemId,activity,options,createdAt:saved?.value.createdAt||Date.now(),steps,itemName:item.name,
+      marks:entry.marks,adopted:true,...(entry.area?{area:entry.area}:{})};
+    await storage.user.set(key(entry.id),next,{expectedRevision:saved?.revision??null});
+    await updateIndex(rows=>[{...summary(next),messageIds:entry.messageId?[entry.messageId]:[]},...rows.filter(row=>indexId(row)!==entry.id)]);
+    return copy(next);
   }
   /** The saving throw an ongoing condition repeats, outside the action that caused it. */
   async function repeat(target,group,{mode='normal'}={}){
@@ -260,7 +345,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     const action=await read(id),rows=await Promise.all(action.steps.map(name=>storage.user.get(stepKey(id,name))));
     return Object.fromEntries(action.steps.map((name,index)=>[name,rows[index]?.value.done?copy(rows[index].value.result):null]));
   }
-  return {prepare:args=>serial(()=>prepare(args)),read,list,history,results,
+  return {amend,prepare:args=>serial(()=>prepare(args)),read,list,history,results,
     use:id=>serial(()=>use(id)),roll:(...args)=>serial(()=>roll(...args)),apply:(...args)=>serial(()=>apply(...args)),
-    resist:(...args)=>serial(()=>resist(...args)),repeat:(...args)=>serial(()=>repeat(...args))};
+    resist:(...args)=>serial(()=>resist(...args)),setArea:(...args)=>serial(()=>setArea(...args)),share:(...args)=>serial(()=>share(...args)),adopt:(...args)=>serial(()=>adopt(...args)),repeat:(...args)=>serial(()=>repeat(...args))};
 }

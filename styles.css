@@ -410,7 +410,8 @@ fieldset.gw5-condition-grid>legend{padding:var(--space-0) var(--space-2) var(--s
 .gw5-activity-target>strong{flex:1;min-width:120px;}
 .gw5-activity-target>[data-gw5-target-mark],.gw5-activity-target>label:has([data-gw5-target-mark]){flex:1;min-width:120px;}
 .gw5-activity-modal .gw5-checkbox{display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:var(--space-1);}
-.gw5-activity-batch{display:flex;flex-wrap:wrap;gap:var(--space-2);padding-bottom:var(--space-2);}
+.gw5-activity-modal .gw5-row:empty,.gw5-activity-results:empty,.gw5-activity-batch[hidden]{display:none;}
+.gw5-activity-batch,.gw5-activity-area{display:flex;flex-wrap:wrap;gap:var(--space-2);padding-bottom:var(--space-2);}
 .gw5-activity-exclusion{margin:var(--space-0);padding:var(--space-1) var(--space-0);color:#e2cf9e;font-size:13px;}
 .gw5-activity-text>summary{cursor:pointer;font-size:13px;}
 .gw5-activity-text>.gw5-item-description{white-space:pre-wrap;}

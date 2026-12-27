@@ -268,11 +268,12 @@ export function endConcentration(d) {
   for(const effect of d.effects||[])if(matchesEdition(effect.data,d.rulesEdition||'2014')&&effect.data?.concentration&&(!source||effect.id===source))effect.enabled=false;
   d.concentration={active:false,sourceId:'',pendingDC:0,pendingChecks:[]};return d;
 }
-export function startConcentration(d,sourceId) {
+export function startConcentration(d,sourceId,{castId='',slotLevel=0}={}) {
   if(typeof sourceId!=='string'||!sourceId)throw new RuleError('invalid_source');if(incapacitated(d))throw new RuleError('incapacitated');
   endConcentration(d);for(const effect of d.effects||[])if(matchesEdition(effect.data,d.rulesEdition||'2014')&&effect.data?.concentration)effect.enabled=effect.id===sourceId;
-  d.concentration={active:true,sourceId,pendingDC:0,pendingChecks:[]};return d;
+  d.concentration={active:true,sourceId,...(castId?{castId,slotLevel}:{}),pendingDC:0,pendingChecks:[]};return d;
 }
+export const continuesSpell=(d,item)=>Boolean(item?.data?.concentration&&item.id&&d.concentration?.active&&d.concentration.sourceId===item.id);
 export function concentrationSave(d,{total}) {
   if(!d.concentration?.active||!d.concentration.pendingDC)throw new RuleError('concentration_save_unavailable');if(!Number.isFinite(total))throw new RuleError('invalid_roll');
   if(total<d.concentration.pendingDC||incapacitated(d))return endConcentration(d);
@@ -644,8 +645,10 @@ export function spellFormula(d,item,{slotLevel,critical=false}={}) {
   }
   let formula=terms.join(' + ')||'0';if(critical&&profile.kind==='damage'&&profile.critical!==false)formula=criticalFormula(formula);return safeFormula(formula);
 }
-export function spellCast(d,item,{slotLevel,ritual=false,free=false,pool='slots',turnKey,actionType,castMode='normal',commit=true,edition=d.rulesEdition||'2014'}={}) {
+export function spellCast(d,item,{slotLevel,ritual=false,free=false,pool='slots',turnKey,actionType,castMode='normal',commit=true,castId='',edition=d.rulesEdition||'2014'}={}) {
   requireEdition(item?.data,edition);
+  // Later turns of a spell that is still running cost nothing and keep its concentration.
+  if(castMode==='continue'){if(!continuesSpell(d,item))throw new RuleError('spell_not_running');return d;}
   ensureBars(d);const data=item?.data||{},level=integer(data.level,-1);
   actionType??=data.actionType||'action';
   if(!['action','bonus','reaction','long'].includes(actionType))throw new RuleError('spell_cast_restricted');
@@ -666,7 +669,7 @@ export function spellCast(d,item,{slotLevel,ritual=false,free=false,pool='slots'
   if(consumes)slot.value=positive(slot.value)-1;
   if(innate)consumeItem(item);
   if(turnKey)d.casting={turnKey,spells:[...previous,{level,actionType,slotUsed:consumes}].slice(-24)};
-  if(data.concentration)startConcentration(d,item.id);return d;
+  if(data.concentration)startConcentration(d,item.id,{castId,slotLevel:castLevel});return d;
 }
 export function rollFormula(action,d,options={}) {
   requireEdition(options.item?.data,options.edition||d.rulesEdition||'2014');

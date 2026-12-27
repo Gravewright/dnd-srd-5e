@@ -278,3 +278,14 @@
   .gw5-board button.gw5-skill-row{min-height:32px;}
   .gw5-board .gw5-load{margin-left:0;}
 }
+
+/* An area being aimed at the map, and the targets inside it. */
+.gw5-area{position:absolute;inset:0;z-index:2;pointer-events:auto;touch-action:none;cursor:crosshair;overflow:hidden;outline:none;}
+.gw5-area>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;}
+.gw5-area path{fill:#c9a44c38;stroke:#e8c66a;stroke-width:2px;vector-effect:non-scaling-stroke;}
+.gw5-area .gw5-area-kept{fill:#c9a44c20;stroke-dasharray:6 4;}
+.gw5-area-hit{fill:none;stroke:#fff3d0;stroke-width:3px;vector-effect:non-scaling-stroke;}
+.gw5-area-bar{position:absolute;left:0;right:0;top:48px;width:max-content;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--space-2);max-width:calc(100% - 16px);padding:var(--space-2) var(--space-3);border:1px solid #ad9a6c80;border-radius:var(--radius-sm);background:#15110df2;color:#ece2cb;font-size:13px;cursor:default;}
+.gw5-area-bar>[role=status]{min-width:72px;text-align:center;}
+.gw5-area-bar>[data-far=true]{color:#f0a58c;}
+.gw5-area-bar .gw5-button{min-height:32px;}

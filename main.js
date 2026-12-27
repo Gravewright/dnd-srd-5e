@@ -7,11 +7,28 @@ import {createLegacyCompatibility} from './legacy.js';
 import {openLegacyMigration} from './legacy-ui.js';
 import {mountEffectPresets} from './effect-presets-ui.js';
 import {createActivityUI} from './activity-ui.js';
+import {createAreaPlacement} from './area-placement.js';
+import {createEffectLinks} from './effect-links.js';
+import {createSharedActions} from './shared-actions.js';
+import {createSpellSource} from './spell-source.js';
 import {createMonsterActions} from './monster-actions-ui.js';
 import {createActorUpdates} from './sheet-updates.js';
 import {createCharacterSources,mergeCharacterRules,SRD_SOURCE_EDITIONS} from './character-sources.js';
 import {mountDeathMarkers} from './death-marker.js';
 import {renderCharacterSources} from './character-sources-ui.js';
+
+/** Follow what this browser keeps for its casters and, for the GM, what players hand over. */
+function mountCasting(block,system) {
+  const releases=[system.effectLinks.mount(block,system.actorUpdates)];
+  if(block.context.role==='gm') {
+    const {sharedActions}=system,api=block.api||host.api,surface=block.root.parentElement?.closest('#chat-panel')??block.root.parentElement;
+    releases.push(system.actorUpdates.subscribe(payload=>void sharedActions.actors(payload)),api.events.on('chat.message',payload=>void sharedActions.message(payload)));
+    const waiting=[...surface?.querySelectorAll('article[data-message-id]:not(.chat-message--roll)')??[]].slice(-20).map(row=>row.dataset.messageId);
+    void sharedActions.restore(waiting).catch(()=>{});
+  }
+  const dispose=()=>{for(const release of releases.splice(0))release?.();};
+  block.signal?.addEventListener('abort',dispose,{once:true});return dispose;
+}
 
 let host, system, settingsModal,releaseCatalog;
 export default {
@@ -23,7 +40,11 @@ export default {
     if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
     context.i18n.register(locales);context.styles.use('styles.css');context.styles.use('board.css');context.styles.use('tracker.css');
     system={schemas,layouts,actions,listeners:new Set(),chatRolls:createChatRolls(),t:(key,args)=>context.i18n.t(key,args)};
+    system.areas=createAreaPlacement({api:context.api,t:system.t});system.spellSource=createSpellSource(context.api);
     system.activityUI=createActivityUI(context,system,openModal);
+    system.effectLinks=createEffectLinks({api:context.api,storage:context.storage,amend:system.activityUI.controller.amend,areas:system.areas,signal:context.signal});
+    system.sharedActions=createSharedActions({api:context.api,controller:system.activityUI.controller,mechanicsOf:system.spellSource,signal:context.signal,
+      attach:(action,messageId)=>system?.activityUI.attachShared(action,messageId,document)});
     system.monsterActions=createMonsterActions(context,system,system.activityUI);
     system.actorUpdates=createActorUpdates(context.api,context.signal);
     system.compatibility=createLegacyCompatibility(context);
@@ -43,7 +64,8 @@ export default {
   register({register}) {
     register('actor.sheet',{mode:'replace',types:['character','monster'],mount:block=>mountSheet(block,system)});
     register('item.sheet',{mode:'replace',mount:block=>mountSheet(block,system,true)});
-    register('chat.log',{mode:'augment',mount:block=>{system.chatRolls.mount(block);system.activityUI.mount(block);}});
+    register('chat.log',{mode:'augment',mount:block=>{system.chatRolls.mount(block);system.activityUI.mount(block);mountCasting(block,system);}});
+    register('scene.overlay',{mode:'augment',mount:block=>system.areas.mount(block)});
     if(host.api.capabilities?.().surfaces?.includes('token.conditions'))register('token.conditions',{mode:'augment',mount:async block=>{
       const {root,context,signal}=block;
       if(!context.actorId||context.systemId!=='gravewright.5e-srd')return;
