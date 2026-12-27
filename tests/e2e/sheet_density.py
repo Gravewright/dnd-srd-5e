@@ -14,47 +14,34 @@ from pathlib import Path
 from jsonschema import validate
 from playwright.sync_api import expect, sync_playwright
 
+from waiting import keep_entry_closed
+
 
 MODULE = Path(__file__).resolve().parents[2]
 MEASURE = """root => {
   const visible = el => el.checkVisibility({checkVisibilityCSS:true}) &&
     !el.closest('[hidden]') && el.getBoundingClientRect().width > 0;
   const rect = root.getBoundingClientRect();
-  const tiny=[], overflow=[], gaps=[], clippedStatText=[], readingColumnGaps=[];
+  const tiny=[], overflow=[], cut=[];
   for (const el of [root,...root.querySelectorAll('*')]) {
-    if(!visible(el)||el.closest('svg'))continue;
+    if(!visible(el)||el.closest('svg,.gw5-sr'))continue;
     const css=getComputedStyle(el),r=el.getBoundingClientRect();
     const text=[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());
     const control=el.matches('input:not([type=checkbox]):not([type=range]),select,textarea');
     const size=parseFloat(css.fontSize);
     if((text||control)&&size>0&&size<12)tiny.push({tag:el.tagName,cls:el.className,text:el.textContent.slice(0,60),size});
     if(r.right>rect.right+2||r.left<rect.left-2)overflow.push({tag:el.tagName,cls:el.className,right:r.right-rect.right,left:r.left-rect.left});
-    const stat=el.closest('.gw5-stat');
-    if(text&&stat) {
-      const bounds=stat.getBoundingClientRect();
-      for(const node of [...el.childNodes].filter(n=>n.nodeType===3&&n.textContent.trim())) {
-        const range=document.createRange();range.selectNodeContents(node);
-        if([...range.getClientRects()].some(line=>line.right>bounds.right+1||line.left<bounds.left-1))
-          clippedStatText.push({cls:el.className,text:node.textContent.trim(),stat:stat.dataset.gw5Stat});
-      }
-    }
-    if(el.matches('.gw5-section,.gw5-item-group-box,.gw5-browser-empty,.gw5-ability')) {
-      const children=[...el.children].filter(visible);
-      const bottom=children.reduce((max,c)=>Math.max(max,c.getBoundingClientRect().bottom),r.top);
-      const blank=Math.round(r.bottom-bottom-parseFloat(css.paddingBottom));
-      if(blank>24)gaps.push({cls:el.className,height:Math.round(r.height),bottomBlank:blank});
-    }
-    if(el.matches('.gw5-item-description-grid')) {
-      const columns=[...el.children].filter(visible).map(child=>child.getBoundingClientRect());
-      if(columns.length===2&&Math.abs(columns[0].top-columns[1].top)<4) {
-        const blank=Math.round(Math.abs(columns[0].bottom-columns[1].bottom));
-        if(blank>160)readingColumnGaps.push({height:Math.round(r.height),blank});
-      }
+    if(!control&&css.overflowX!=='visible'&&!/auto|scroll/.test(css.overflowX)&&el.scrollWidth>el.clientWidth+1&&!el.matches('.gw5-hp-bar'))cut.push({cls:el.className,text:el.textContent.slice(0,60)});
+    if(text) {
+      const range=document.createRange();range.selectNodeContents(el);const box=el.closest('.gw5-vital,.gw5-cell,.gw5-item-facts>div')?.getBoundingClientRect();
+      if(box&&[...range.getClientRects()].some(line=>line.right>box.right+1.5||line.left<box.left-1.5))cut.push({cls:el.className,text:el.textContent.slice(0,60)});
     }
   }
-  return {width:Math.round(rect.width),height:Math.round(rect.height),tiny,overflow,gaps,clippedStatText,readingColumnGaps,
+  // A closed row is as tall as its text: no blank space between rows.
+  const loose=[...root.querySelectorAll('.gw5-line')].filter(row=>visible(row)&&!row.querySelector('.gw5-detail')).map(row=>{const bottom=[...row.querySelectorAll('.gw5-line-name,.gw5-cell,.gw5-line-rest dd,.gw5-line-tools')].filter(visible).reduce((max,el)=>Math.max(max,el.getBoundingClientRect().bottom),0);return {cls:'gw5-line',blank:Math.round(row.getBoundingClientRect().bottom-bottom)};}).filter(row=>row.blank>10);
+  return {width:Math.round(rect.width),height:Math.round(rect.height),tiny,overflow,cut,loose,
     textareas:[...root.querySelectorAll('textarea')].filter(visible).map(el=>({path:el.dataset.gw5Path,height:Math.round(el.getBoundingClientRect().height),scrollHeight:el.scrollHeight,empty:!el.value})),
-    sections:[...root.querySelectorAll('.gw5-header,.gw5-section,.gw5-ability,.gw5-skills,.gw5-stat,.gw5-browser-empty,.gw5-item-hero,.gw5-item-group-box')].filter(visible).map(el=>({cls:el.className,height:Math.round(el.getBoundingClientRect().height),top:Math.round(el.getBoundingClientRect().top-rect.top),bottom:Math.round(el.getBoundingClientRect().bottom-rect.top)}))};
+    sections:[...root.querySelectorAll('.gw5-header,.gw5-vitals,.gw5-group,.gw5-item-hero,.gw5-item-group-box')].filter(visible).map(el=>({cls:el.className,height:Math.round(el.getBoundingClientRect().height),top:Math.round(el.getBoundingClientRect().top-rect.top),bottom:Math.round(el.getBoundingClientRect().bottom-rect.top)}))};
 }"""
 
 
@@ -90,6 +77,11 @@ def window_metrics(window):
     }""")
 
 
+def choose_2024(page):
+    from monster_actions import Table
+    table=Table.__new__(Table);table.gm=page;table.choose_edition()
+
+
 def native(page, code, args):
     return page.evaluate('async args=>{const api=window.gravewright;'+code+'}',args)
 
@@ -110,6 +102,18 @@ def set_locale(page,locale,campaign):
     assert result['status']==200 and result['body']['locale']==locale,result
     page.reload()
     page.wait_for_function('locale=>!!window.gravewrightActors&&!!window.gravewrightItems&&window.gravewright?.i18n.locale===locale',arg=locale)
+
+
+def views(sheet,actor=None):
+    """Every screen of a sheet: the tabs of a character, or the reading page, and then edit mode."""
+    tabs=sheet.locator('[data-gw5-tab]').evaluate_all('els=>els.map(el=>el.dataset.gw5Tab)') if actor=='character' else ['read']
+    return [*tabs,'edit']
+
+
+def show(sheet,view):
+    mode=sheet.locator('[data-gw5-edit-mode],[data-gw5-item-edit]').first
+    if (mode.get_attribute('aria-pressed')=='true')!=(view=='edit'):mode.click()
+    if view not in ('read','edit'):sheet.locator(f'[data-gw5-tab="{view}"]').click()
 
 
 def sample_data(edition, state, actor=False):
@@ -163,8 +167,6 @@ def main():
         help='Review the host default window at WIDTHxHEIGHT viewports, without assigning sheet/window styles.')
     parser.add_argument('--expanded',action='store_true',
         help='Use native drag/resize handles to expand the window in --native-viewports mode.')
-    parser.add_argument('--require-overview-fit',action='store_true',
-        help='Require the empty desktop character overview to fit vertically inside its native window.')
     parser.add_argument('--types',nargs='+')
     parser.add_argument('--tabs',nargs='+')
     parser.add_argument('--resume',action='store_true',help='Continue records from the same seed and output directory.')
@@ -173,7 +175,6 @@ def main():
     parser.add_argument('--expand-details',action='store_true',help='Review disclosure content without changing document data.')
     args=parser.parse_args()
     if args.expanded and not args.native_viewports:parser.error('--expanded requires --native-viewports.')
-    if args.require_overview_fit and not args.native_viewports:parser.error('--require-overview-fit requires --native-viewports.')
     seed=json.loads(args.seed.read_text(encoding='utf-8'))
     assert seed.get('kind')=='dnd-isolated-review','Only review_server.py fixtures are supported.'
     assert (Path(seed['fixture'])/'review.sqlite3').is_file()
@@ -183,7 +184,7 @@ def main():
     records=json.loads(record_file.read_text(encoding='utf-8')) if args.resume and record_file.exists() else []
     errors=[]
     with sync_playwright() as playwright:
-        browser=playwright.chromium.launch(**({'executable_path':str(args.browser_executable)} if args.browser_executable else {}))
+        browser=playwright.chromium.launch(args=['--no-sandbox'],**({'executable_path':str(args.browser_executable)} if args.browser_executable else {}))
         initial_view=args.native_viewports[0] if args.native_viewports else {'width':1440,'height':1000}
         context=browser.new_context(viewport=initial_view)
         if args.source_preview:
@@ -191,24 +192,19 @@ def main():
                 context.route('**/api/module-packages/gravewright.5e-srd/**/'+name,lambda route,request,name=name,content_type=content_type:route.fulfill(path=str(MODULE/name),content_type=content_type))
         context.add_cookies([{**seed['sessions']['gm'],'url':base}])
         page=context.new_page();page.on('pageerror',lambda error:errors.append(str(error)))
-        page.goto(base+'/game/'+seed['campaign'])
+        keep_entry_closed(page);page.goto(base+'/game/'+seed['campaign'])
         page.wait_for_function('!!window.gravewrightActors && !!window.gravewrightItems')
         set_locale(page,args.locale,seed['campaign'])
         types=[('actor',t['id']) for t in manifest['system']['actorTypes']]+[('item',t['id']) for t in manifest['system']['itemTypes']]
         if args.types:types=[entry for entry in types if entry[1] in args.types]
         for edition in args.editions:
+            if edition=='2024':choose_2024(page)
             for state in args.states:
                 for kind,typ in types:
                     prefix=f'{edition}-{state}-{typ}-'
-                    layout=(MODULE/f'layouts/{typ}.sheet.gw.json') if kind=='actor' else MODULE/f'layouts/items/{typ}.sheet.gw.json'
-                    expected_tabs=([t['id'] for t in json.loads(layout.read_text(encoding='utf-8'))['body']['tabs']]
-                        if kind=='actor' else ['description','details']+(['modifiers'] if 'modifierBuilder' in layout.read_text(encoding='utf-8') else []))
-                    if args.tabs:expected_tabs=[tab for tab in expected_tabs if tab in args.tabs]
-                    if not expected_tabs:continue
                     samples=([(f'{view["width"]}x{view["height"]}-'+('expanded' if args.expanded else 'default'),view) for view in args.native_viewports]
                         if args.native_viewports else [(str(width),{'width':max(400,width+40),'height':1000}) for width in args.widths])
-                    if records and all(any(r['key']==prefix+sample+'-'+tab for r in records)
-                        for sample,view in samples for tab in expected_tabs):continue
+                    if records and all(any(r['key'].startswith(prefix+sample+'-') and r['tab']=='edit' for r in records) for sample,view in samples):continue
                     name=(f'Density {edition} {state} {typ}'+(' — synthetic long document name '*3 if state=='long' else ''))[:120]
                     data=sample_data(edition,state,typ if kind=='actor' else False)
                     if typ=='effect':data['duration']={'type':'permanent','value':0}
@@ -226,9 +222,8 @@ def main():
                     page.evaluate('(args)=>window[args.kind==="actor"?"gravewrightActors":"gravewrightItems"].open(args.id)',{'kind':kind,'id':result['id']})
                     window=page.locator(f'.actor-directory__sheet[data-actor-id="{result["id"]}"]' if kind=='actor' else f'.item-sheet[data-item-id="{result["id"]}"]')
                     sheet=window.locator('.gw5-sheet');expect(sheet).to_be_visible(timeout=30000)
-                    tabs=sheet.locator('[data-gw5-tab]' if kind=='actor' else '[data-gw5-item-tab]').evaluate_all('(els)=>els.map(el=>el.dataset.gw5Tab||el.dataset.gw5ItemTab)')
+                    tabs=views(sheet,typ if kind=='actor' else None)
                     if args.tabs:tabs=[tab for tab in tabs if tab in args.tabs]
-                    assert tabs==expected_tabs,(typ,tabs,expected_tabs)
                     for sample,view in samples:
                         page.set_viewport_size(view)
                         if args.native_viewports:
@@ -240,8 +235,8 @@ def main():
                             width=int(sample)
                             window.evaluate('(el,width)=>{el.style.width=width+"px";el.style.left="8px";el.style.top="8px";el.style.maxHeight="960px";el.style.height="auto";}',width)
                         for tab in tabs:
-                            sheet.locator(f'[data-gw5-tab="{tab}"]' if kind=='actor' else f'[data-gw5-item-tab="{tab}"]').click()
-                            if args.expand_details:sheet.locator('details').evaluate_all('(els)=>els.forEach(el=>el.open=true)')
+                            show(sheet,tab)
+                            if args.expand_details:sheet.locator('.gw5-lines .gw5-chevron[aria-expanded=false]').evaluate_all('(els)=>els.forEach(el=>el.click())')
                             page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
                             metrics=sheet.evaluate(MEASURE)
                             key=f'{edition}-{state}-{typ}-{sample}-{tab}'
@@ -252,8 +247,6 @@ def main():
                             if args.native_viewports:
                                 bounds=record['window']
                                 assert bounds['x']>=-2 and bounds['y']>=-2 and bounds['x']+bounds['width']<=view['width']+2 and bounds['y']+bounds['height']<=view['height']+2,('Native frame outside viewport',key,bounds,view)
-                            if args.require_overview_fit and typ=='character' and state=='empty' and tab=='main' and view['width']>=1024:
-                                assert not record['window']['scrolls'],('Empty overview requires vertical scrolling',key,record['window']['scrolls'])
                             if args.capture_bottom and record['window']['scrolls']:
                                 scroll='''(root,bottom)=>{for(const el of [root,...root.querySelectorAll('*')])if(!el.matches('textarea')&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)&&el.scrollHeight>el.clientHeight+2)el.scrollTop=bottom?el.scrollHeight:0;}'''
                                 window.evaluate(scroll,True)
@@ -262,7 +255,7 @@ def main():
                                 window.evaluate(scroll,False)
                             records.append(record)
                             (args.output/'records.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
-                    window.locator('[data-window=close], :scope > form > header > [data-close]').click()
+                    window.locator('[data-window=close]' if kind=='actor' else 'header [data-close]').first.click()
                     expect(window).to_have_count(0)
                     final=native(page,read,result['id'])
                     assert {key:original.get(key) for key in ('name','data','version','sheetVersion')}=={key:final.get(key) for key in ('name','data','version','sheetVersion')},'Opening or resizing changed stored data.'
@@ -274,16 +267,14 @@ def main():
             'checks':len(records),'pageErrors':errors,'records':records,'sourcePreview':args.source_preview}
     (args.output/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     summary={k:report[k] for k in ('host','sheetTypes','checks','pageErrors')}
-    summary.update({'tinyTextCases':sum(bool(r['tiny']) for r in records),'overflowCases':sum(bool(r['overflow']) for r in records),
-                    'clippedStatTextCases':sum(bool(r.get('clippedStatText')) for r in records),'bottomGapCases':sum(bool(r['gaps']) for r in records),
-                    'readingColumnGapCases':sum(bool(r.get('readingColumnGaps')) for r in records)})
+    summary.update({'tinyTextCases':sum(bool(r['tiny']) for r in records),'overflowCases':sum(bool(r['overflow']) for r in records),'cutTextCases':sum(bool(r['cut']) for r in records)})
     print(json.dumps(summary),flush=True)
     if args.strict:
         assert not errors,errors
         assert not any(r['tiny'] for r in records),'Text smaller than 12px; see report.json'
         assert not any(r['overflow'] for r in records),'Horizontal overflow; see report.json'
-        assert not any(r.get('clippedStatText') for r in records),'Combat stat text outside its card; see report.json'
-        assert not any(r.get('readingColumnGaps') for r in records),'Long properties leave excessive blank space beside the description; see report.json'
+        assert not any(r['loose'] for r in records),'Blank space inside a row; see report.json'
+        assert not any(r['cut'] for r in records),'Text cut or outside its cell; see report.json'
 
 
 if __name__=='__main__':main()

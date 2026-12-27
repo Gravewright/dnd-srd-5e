@@ -1,29 +1,19 @@
 import {selectedEdition,matchesEdition,requireEdition} from './edition.js';
-import {ABILITIES,SKILLS,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,heal,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,weaponBonuses,spellRollKind,hitDicePools,automaticFailure,legendaryUses,damageTraits} from './rules.js';
+import {ABILITIES,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,spellRollKind,automaticFailure,legendaryUses,damageTraits} from './rules.js';
 import {rollResult,rollOutcome,heroicDice,heroicReroll} from './automation.js';
 import {createAutomationUI} from './automation-ui.js';
 import {openEffectPresets} from './effect-presets-ui.js';
-import {icon} from './icons.js';
-import {createTabs,sortItemEntries} from './tabs.js';
 import {createCharacterSheet,characterTab} from './character-sheet.js';
 import {itemEditor} from './item-editor.js';
 import {acceptsItemDrop,droppedItem,itemDestination,ownedItem,requiresAdvancement} from './item-drop.js';
-import {renderMonster} from './monster.js';
+import {createMonsterSheet} from './monster-sheet.js';
 import {chooseAdvancement} from './advancement-ui.js';
-import {removeAdvancement,syncAdvancementLevel} from './advancement.js';
+import {removeAdvancement} from './advancement.js';
 import {createSheetRefresh} from './sheet-updates.js';
 import {isCharacterFieldEditable,canRemoveCharacterItem} from './character-policy.js';
-import {rechargeToggle} from './monster-actions-ui.js';
 import {openCharacterBuilder,openLevelUp} from './character-builder-ui.js';
 
-const SIZE_KEYS={tiny:'sizeTiny',small:'sizeSmall',medium:'sizeMedium',large:'sizeLarge',huge:'sizeHuge',gargantuan:'sizeGargantuan'};
 const ABILITY_LABELS={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
-const ABILITY_ABBR={str:'for',dex:'des',con:'con',int:'int',wis:'sab',cha:'car'};
-
-export function sortSkillEntries(entries,t,locale='en') {
-  const collator=new Intl.Collator(locale,{sensitivity:'base',numeric:true});
-  return [...entries].sort((left,right)=>collator.compare(t(left.labelKey),t(right.labelKey)));
-}
 
 function element(doc,tag,cls,text) { const e=doc.createElement(tag); if(cls)e.className=cls; if(text!==undefined)e.textContent=text; return e; }
 export function openModal(api,doc,title,signal,closeLabel='Close',opener=doc.activeElement) {
@@ -44,7 +34,6 @@ export function openModal(api,doc,title,signal,closeLabel='Close',opener=doc.act
 export async function mountSheet(block, system, isItem=false, initialView) {
   const {root,context,api,signal,storage}=block, doc=root.ownerDocument, t=(key,params)=>api.i18n.t(key,params);
   root.setAttribute('translate','no');
-  const sizeLabel=value=>SIZE_KEYS[value]?t(SIZE_KEYS[value]):String(value||'');
   let view=initialView??(isItem ? await api.items.get(context.itemId) : await api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{}));
   if(signal.aborted)return;
   const type=view.type || context.actorType, schema=system.schemas[isItem?'item':type];
@@ -57,9 +46,10 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   let draft=isItem ? defaults(schema,view.data) : derive(view.data,type,schema,edition);
   if(isItem&&view.data.trained===undefined)delete draft.trained;
   if(isItem&&type==='effect'&&!draft.duration)draft.duration={type:'permanent',value:0};
-  let name=view.name, changes=0,saved=0,pending,timer,uploadPromise,uploading=false,editing=0,updates,saveState='saved',tab=layout.body.tabs?.[0]?.id;
+  let name=view.name, changes=0,saved=0,pending,timer,uploadPromise,uploading=false,editing=0,updates,saveState='saved';
   const shell=element(doc,'form','gw5-sheet'), notice=element(doc,'p','gw5-notice');notice.role='status';notice.hidden=true;
-  const itemState={tab:'description'};let editionAvailable=true;
+  // A new, still empty item opens on its fields; everything else opens to be read.
+  const itemState={edit:isItem&&view.canEdit===true&&!['description','source','benefits'].some(key=>String(view.data?.[key]||'').trim())};let editionAvailable=true;
   let dropQueue=Promise.resolve(),actionSource,actionEvent,builderBusy=false;
   const modalWindows=new Set();
   let player;const work=new Set(),rollWindows=new Map(),pendingResolutions=new Set(),heroicControls=new Set(),advancementWindows=new Set();let heroicBusy=false;
@@ -86,12 +76,8 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   function updateComputed() {
     syncHeroic();
     shell.querySelectorAll('input[type=checkbox][data-gw5-path]').forEach(input=>{input.checked=!!get(draft,input.dataset.gw5Path,false);});
-    shell.querySelectorAll('[data-gw5-computed]').forEach(e=>{const value=get(draft,e.dataset.gw5Computed,0);e.textContent=e.dataset.gw5Signed?signed(value):String(value);if(e.dataset.gw5EffectiveAcExtra)e.hidden=value===draft.ac;});
-    shell.querySelectorAll('[data-gw5-ability-bonus]').forEach(out=>{const ability=out.dataset.gw5AbilityBonus,proficient=get(draft,`saves.${ability}.prof`,false);out.textContent=signed(get(draft,proficient?`saves.${ability}.bonus`:`abilities.${ability}.checkBonus`,0));out.title=t(proficient?'dnd5e.ui.salvaguarda':'abilityCheck');});
-    shell.querySelectorAll('[data-gw5-effective-ability]').forEach(out=>{const ability=out.dataset.gw5EffectiveAbility;out.hidden=get(draft,`abilities.${ability}.score`)===get(draft,`abilities.${ability}.effectiveScore`);out.parentElement.classList.toggle('gw5-ability-base',!out.hidden);});
-    shell.querySelectorAll('.gw5-hp-meter').forEach(meter=>{meter.max=Math.max(1,numeric(draft.bars?.bar_1?.max));meter.value=Math.max(0,numeric(draft.bars?.bar_1?.value));});
+    shell.querySelectorAll('[data-gw5-computed]').forEach(e=>{const value=get(draft,e.dataset.gw5Computed,0);e.textContent=e.dataset.gw5Signed?signed(value):String(value);});
     shell.querySelectorAll('.gw5-portrait').forEach(image=>{image.style.objectPosition=portraitPosition();});
-    shell.querySelectorAll('[data-gw5-weapon-stat]').forEach(output=>{const entry=[...(draft.weapons||[]),...(draft.attacks||[])].find(item=>item.id===output.dataset.entryId);if(!entry)return;const bonus=weaponBonuses(draft,entry);output.textContent=output.dataset.gw5WeaponStat==='attack'?signed(bonus.attackBonus):damageText(entry,bonus);});
   }
   async function drain() {
     if(!editionAvailable){if(saved!==changes)throw Object.assign(Error('source_edition_mismatch'),{code:'source_edition_mismatch'});return;}
@@ -124,8 +110,6 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   }
   root.closest('.gw-window,.item-sheet,.gw5-combat-sheet')?.addEventListener('gravewright:sheet-flush',event=>event.detail.waitUntil(flushAll().catch(e=>{error(e);throw e;})),{signal});
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
-  // A stat block attack may deal more than one damage type; the first one is the editable field.
-  const damageText=(entry,bonus)=>[(entry.data?.damage||'')+(entry.data?.damage&&bonus.damageBonus?' '+signed(bonus.damageBonus):''),...(entry.data?.activities?.[0]?.parts||[]).slice(1).map(part=>part.formula)].filter(Boolean).join(' + ')||'—';
   function managedModal(title,opener=actionSource||doc.activeElement){
     const entryId=opener?.closest('[data-entry-id]')?.dataset.entryId;
     const option=opener?.dataset.gw5Options,label=opener?.getAttribute('aria-label')||opener?.textContent;
@@ -152,9 +136,6 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   }
   function button(label,run,disabled=false) {
     const b=element(doc,'button','gw5-button',label);b.type='button';b.disabled=disabled;b.onclick=event=>perform(b,event,run,disabled);return b;
-  }
-  function iconButton(label,glyph,run,disabled=false){
-    const b=button(label,run,disabled);b.classList.add('gw5-icon-button');b.replaceChildren(icon(doc,glyph));b.setAttribute('aria-label',label);b.title=label;return b;
   }
   function field(node, owner=draft, callback=changed) {
     if(owner===draft&&!isItem&&node.path==='sheet.level'&&Object.values(draft.advancementLedger?.parents||{}).some(parent=>parent.type==='class'))node={...node,type:'readonlyField'};
@@ -343,31 +324,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   }
   function resource(node,owner=draft,callback=changed) {
     const box=element(doc,'div','gw5-resource');
-    if(node.valuePath!=='sheet.hp.value'){
-      box.append(element(doc,'strong','',t(node.labelKey)),field({type:'numberField',path:node.valuePath,labelKey:'current'},owner,callback),element(doc,'span','','/'),field({type:'numberField',path:node.maxPath,labelKey:'maximum'},owner,callback));return box;
-    }
-    box.classList.add('gw5-resource--hp');
-    const main=element(doc,'div','gw5-hp-main'),heading=element(doc,'strong','gw5-hp-heading',t(node.labelKey));heading.prepend(icon(doc,'heart'));main.append(heading);
-    const values=element(doc,'div','gw5-hp-values');
-    for(const [path,label] of [['sheet.hp.value','current'],['sheet.hp.max','maximum']]){
-      if(path==='sheet.hp.max')values.append(element(doc,'span','gw5-hp-slash','/'));
-      const value=field({type:'numberField',path,labelKey:label});value.classList.add('gw5-value-field');values.append(value);
-    }
-    const meter=element(doc,'progress','gw5-hp-meter');meter.max=Math.max(1,numeric(draft.bars?.bar_1?.max));meter.value=Math.max(0,numeric(draft.bars?.bar_1?.value));meter.setAttribute('aria-label',t(node.labelKey));main.append(values,meter);
-    const side=element(doc,'div','gw5-hp-side');
-    for(const [path,label,glyph,kind] of [['sheet.hp.temp','temporary','shield','numberField']]){
-      const value=field({type:kind,path,labelKey:label});value.prepend(icon(doc,glyph));side.append(value);
-    }
-    if(type!=='monster'){
-      const pools=hitDicePools(draft),available=pools.reduce((sum,pool)=>sum+pool.value,0),maximum=pools.reduce((sum,pool)=>sum+pool.max,0);
-      const configure=button(`${available} / ${maximum}${pools.length===1?' '+pools[0].die:''}`,()=>automation.hitDiceSettings(),!view.canEdit);
-      configure.classList.add('gw5-hit-dice-config');configure.title=t('configureHitDice');configure.setAttribute('aria-label',t('configureHitDice'));configure.prepend(icon(doc,'dice'));
-      side.append(element(doc,'span','gw5-hit-dice-label',t('hitDice')),configure);
-    }
-    const tools=element(doc,'div','gw5-damage-tools'),amount=element(doc,'input');amount.type='number';amount.min='0';amount.max='1000000';amount.value='1';amount.setAttribute('aria-label',t('amount'));amount.disabled=!view.canEdit;tools.append(amount);
-    const damageOptions=element(doc,'details','gw5-damage-options');damageOptions.append(element(doc,'summary','',t('damageType')));const damageContext=automation.damageControls(damageOptions);
-    tools.append(button(t('damage'),()=>{damage(draft,amount.value,damageContext.options());draft=derive(draft,type,schema,edition);mark();render();},!view.canEdit),button(t('heal'),()=>{heal(draft,amount.value);draft=derive(draft,type,schema,edition);mark();render();},!view.canEdit));
-    box.append(main,side,tools,damageOptions,automation.health());return box;
+    box.append(element(doc,'strong','',t(node.labelKey)),field({type:'numberField',path:node.valuePath,labelKey:'current'},owner,callback),element(doc,'span','','/'),field({type:'numberField',path:node.maxPath,labelKey:'maximum'},owner,callback));return box;
   }
   async function editEmbedded(entry,commit,onClose=render) {
     const d=managedModal(entry.name),form=element(doc,'form','gw5-modal-body');d.classList.add('gw5-embedded-editor');d.append(form);
@@ -381,42 +338,14 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     d.addEventListener('close',()=>onClose(),{once:true});
     form.onsubmit=event=>event.preventDefault();
   }
-  function collection(node) {
-    const div=element(doc,'div','gw5-list'), entries=get(draft,node.path,[]).filter(entry=>matchesEdition(entry.data,edition));
-    const latest=()=>get(draft,node.path,[]);
-    const updateEntry=(id,change)=>{const list=structuredClone(latest()),index=list.findIndex(item=>item.id===id);if(index<0)return;change(list[index]);changed(node.path,list,{internal:true});};
-    const weapons=['sheet.weapons','sheet.attacks'].includes(node.path);
-    if(weapons){
-      div.classList.add('gw5-weapons');const heading=element(doc,'div','gw5-collection-head');
-      for(const key of ['weapon','attackBonus','damage','range','actions'])heading.append(element(doc,'span','',t(key)));div.append(heading);
-    }
-    const canEdit=view.canEdit && (node.path!=='sheet.effects'||context.role==='gm');
-    if(!entries.length)div.append(element(doc,'p','gw5-empty',t(node.emptyTextKey||'empty')));
-    for(const entry of sortItemEntries(entries,api.i18n.locale)) {
-      const row=element(doc,'article','gw5-item'),title=element(doc,'strong','',entry.name);row.dataset.entryId=entry.id;row.append(title);
-      if(weapons){row.classList.add('gw5-weapon-row');title.prepend(icon(doc,'swords'));}
-      if(entry.data?.description)title.title=entry.data.description;
-      const controls=element(doc,'div','gw5-row gw5-item-actions');
-      if(node.path==='sheet.spells'){
-        const prep=element(doc,'label','gw5-checkbox',t('prepared')),input=element(doc,'input');input.type='checkbox';input.checked=!!entry.prepared;input.disabled=!view.canEdit;
-        input.onchange=()=>updateEntry(entry.id,item=>item.prepared=input.checked);prep.append(input);row.append(prep);
-      }
-      if(weapons){const bonus=weaponBonuses(draft,entry),attack=element(doc,'span','gw5-item-detail',signed(bonus.attackBonus)),dmg=element(doc,'span','gw5-item-detail',damageText(entry,bonus));attack.dataset.gw5WeaponStat='attack';dmg.dataset.gw5WeaponStat='damage';attack.dataset.entryId=dmg.dataset.entryId=entry.id;row.append(attack,dmg,element(doc,'span','gw5-item-detail gw5-weapon-range',entry.data?.range||'—'));}
-      else for(const column of (node.columns||[]).slice(1)) {if(node.path==='sheet.features'&&column.path==='type')continue;const value=get(entry,column.path,'');if(value!=='')row.append(element(doc,'span','gw5-item-detail',`${t(column.labelKey)}: ${value}`));}
-      for(const action of node.row?.actions||[]) {
-        if(action.type==='removeAction'&&(!compendiumOnly||canRemoveCharacterItem(draft,node.path,entry.id)))controls.append(iconButton(t(action.labelKey),'trash',()=>removeEntry(node.path,entry.id),!canEdit));
-        else if(action.type==='itemAction'&&!(action.action.includes('damage')&&entry.data?.activities?.[0]?.attack&&entry.data.activities[0].parts?.length!==1))controls.append(iconButton(t(action.labelKey),action.action.includes('damage')?'dice':'target',()=>roll(action.action,entry),!view.canEdit));
-      }
-      if(['sheet.weapons','sheet.attacks','sheet.spells','sheet.inventory','sheet.equipment','sheet.features'].includes(node.path)){const use=button(t('useActivity'),()=>useActivity(node.path,entry),!view.canEdit);use.classList.add('gw5-use-action');controls.prepend(use);}
-      if(!compendiumOnly)controls.prepend(iconButton(t('edit'),'pencil',()=>editEmbedded(latest().find(item=>item.id===entry.id),(updated,path,value)=>updateEntry(entry.id,item=>{if(path==='core.name')item.name=String(value);else {item.data=structuredClone(updated.data);if(path.startsWith('sheet.duration.'))delete item.duration;}})),!canEdit));
-      if(node.path==='sheet.attacks'&&entry.data?.rechargeRoll)controls.prepend(rechargeToggle({doc,t,button,view:()=>view},entry,ready=>{updateEntry(entry.id,item=>{item.data.rechargeRoll.ready=ready;});render();}));
-      if(node.path==='sheet.effects'&&context.tokenId)controls.append(button(t('applyCondition'),async()=>{
-        await flush();await api.tokens.addCondition({sceneId:context.sceneId,tokenIds:[context.tokenId],label:entry.name,description:entry.data?.description||'',kind:entry.data?.category==='buff'?'positive':'negative',visibility:'everyone'});
-      },!canEdit));
-      row.append(controls);div.append(row);
-      if(!weapons&&typeof entry.data?.description==='string'&&entry.data.description){const description=element(doc,'p','gw5-item-description',entry.data.description.slice(0,180));row.append(description);}
-    }
-    return div;
+  /** Edit a copy the sheet owns. The stored entry is read again at every change. */
+  function editOwned(path,id){
+    const find=()=>get(draft,path,[]).find(item=>item.id===id),entry=find();if(!entry)return;
+    return editEmbedded(entry,(updated,field,value)=>{
+      const list=structuredClone(get(draft,path,[])),item=list.find(row=>row.id===id);if(!item)return;
+      if(field==='core.name')item.name=String(value);else{item.data=structuredClone(updated.data);if(field.startsWith('sheet.duration.'))delete item.duration;}
+      changed(path,list,{internal:true});
+    });
   }
   function modifiers(node,owner=()=>draft,callback=changed) {
     const box=element(doc,'div','gw5-list');let rows=get(owner(),node.path,[]);if(!Array.isArray(rows))rows=[];
@@ -434,73 +363,6 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       const value=element(doc,'input');value.setAttribute('aria-label',t('modifierValue'));value.value=entry.value??0;value.maxLength=100;value.disabled=!view.canEdit;value.oninput=()=>{entry.value=value.value;callback(node.path,structuredClone(rows));};row.append(value,button(t('remove'),()=>{rows.splice(index,1);callback(node.path,structuredClone(rows));box.replaceChildren(...modifiers(node,owner,callback).childNodes);},!view.canEdit));box.append(row);
     });
     box.append(button(t('add'),()=>{rows.push({target:node.targets?.[0]?.id||'roll.attack',operation:'add',value:0});callback(node.path,structuredClone(rows));box.replaceChildren(...modifiers(node,owner,callback).childNodes);},!view.canEdit));return box;
-  }
-  function node(n) {
-    if(['textField','numberField','textArea','selectField','checkboxField','readonlyField'].includes(n.type))return field(n);
-    if(n.type==='resourceBox'||n.type==='resourceField')return resource(n);
-    if(n.type==='itemList')return collection(n);
-    if(n.type==='modifierBuilder')return modifiers(n);
-    if(n.type==='checkboxTrack')return field({...n,type:'numberField'});
-    if(n.type==='dropZone')return element(doc,'div');
-    if(n.type==='abilityCard'){
-      const ability=n.scorePath.split('.')[2],proficient=get(draft,`saves.${ability}.prof`,false);
-      const box=element(doc,'div','gw5-ability'),out=element(doc,'output','gw5-mod',signed(get(draft,proficient?`saves.${ability}.bonus`:`abilities.${ability}.checkBonus`,0)));out.dataset.gw5AbilityBonus=ability;out.title=t(proficient?'dnd5e.ui.salvaguarda':'abilityCheck');
-      const heading=element(doc,'div','gw5-ability-heading'),label=button(t(n.abbrKey),()=>roll(get(draft,`saves.${ability}.prof`,false)?`roll.save.${ability}`:n.interaction.action,null,ability),!view.canEdit);label.setAttribute('aria-label',t(n.labelKey));label.title=t(n.labelKey);
-      const proficiency=field({type:'checkboxField',path:`sheet.saves.${ability}.prof`,labelKey:'proficient'}),saveLabel=t('saveProficiency',{ability:t(n.labelKey)});proficiency.classList.add('gw5-save-prof');proficiency.title=saveLabel;proficiency.querySelector('input').setAttribute('aria-label',saveLabel);proficiency.querySelector('input').title=saveLabel;
-      heading.append(proficiency,label);const score=field({type:'numberField',path:n.scorePath,labelKey:n.abbrKey}),effective=element(doc,'output','gw5-effective-score',String(get(draft,`abilities.${ability}.effectiveScore`,get(draft,n.scorePath))));effective.dataset.gw5Computed=`abilities.${ability}.effectiveScore`;effective.dataset.gw5EffectiveAbility=ability;effective.hidden=get(draft,n.scorePath)===get(draft,`abilities.${ability}.effectiveScore`,get(draft,n.scorePath));effective.title=t('effectiveAbility');score.classList.toggle('gw5-ability-base',!effective.hidden);score.append(effective);box.append(heading,out,score);return box;
-    }
-    if(n.type==='rollableStat') {
-      const row=element(doc,'div','gw5-skill');
-      for(const [path,label] of [[n.profPath,'proficient'],[n.expertPath,'expert']])if(path){const proficiency=field({type:'checkboxField',path,labelKey:label});if(label==='expert')proficiency.classList.add('gw5-expertise');row.append(proficiency);}
-      row.append(button(t(n.labelKey),()=>roll(n.interaction?.action||n.rollAction),!view.canEdit));
-      const skill=n.modPath?.match(/^sheet\.skills\.([^.]+)\.mod$/)?.[1];
-      if(Object.hasOwn(SKILLS,skill||'')){
-        row.dataset.gw5Skill=skill;
-        const input=element(doc,'select','gw5-skill-ability'),label=t('skillAbility',{skill:t(n.labelKey)});
-        input.dataset.gw5Path=`sheet.skills.${skill}.ability`;input.setAttribute('aria-label',label);input.title=label;input.disabled=!view.canEdit||compendiumOnly;
-        for(const ability of ABILITIES){const option=element(doc,'option','',t(`dnd5e.abbr.${ABILITY_ABBR[ability]}`));option.value=ability;option.title=t(ABILITY_LABELS[ability]);input.append(option);}
-        input.value=skillAbility(draft,skill);input.addEventListener('change',()=>changed(input.dataset.gw5Path,input.value),{signal});row.append(input);
-      }
-      // Skills show the same total the roll uses, including flat passive bonuses.
-      const modPath=Object.hasOwn(SKILLS,skill||'')?`sheet.skills.${skill}.bonus`:n.modPath;
-      if(n.modPath){const out=element(doc,'output','',signed(get(draft,modPath,0)));out.dataset.gw5Computed=modPath;out.dataset.gw5Signed='true';row.append(out);}return row;
-    }
-    if(n.type==='combatStat') {
-      const box=element(doc,'div','gw5-stat');
-      box.dataset.gw5Stat=n.valuePath;
-      const glyph={'sheet.ac':'shield','sheet.init':'swords','sheet.speed':'boot','sheet.prof':'star','sheet.spell.dc':'sun','sheet.spell.attack':'target'}[n.valuePath];if(glyph)box.append(icon(doc,glyph));
-      if(n.interaction)box.append(button(t(n.labelKey),()=>roll(n.interaction.action),!view.canEdit));
-      const automaticAC=n.valuePath==='sheet.ac'&&draft.acMode==='equipment';
-      const automaticSpeed=type==='character'&&n.valuePath==='sheet.speed';
-      const readonly=automaticAC||automaticSpeed||['sheet.init','sheet.prof','sheet.spell.dc','sheet.spell.attack'].includes(n.valuePath);
-      const valuePath=automaticAC?'sheet.effective_ac':automaticSpeed?'sheet.effectiveMovement.walk':n.valuePath==='sheet.init'?'sheet.initBonus':n.valuePath;
-      const value=field({path:valuePath,labelKey:n.labelKey,type:readonly?'readonlyField':n.kind==='text'?'textField':'numberField'});
-      if(n.interaction)value.classList.add('gw5-field--stat-action');
-      if(['sheet.init','sheet.prof','sheet.spell.attack'].includes(n.valuePath)){
-        const out=value.querySelector('output');out.dataset.gw5Signed='true';out.textContent=signed(get(draft,valuePath,0));
-      }
-      box.append(value);
-      if(n.valuePath==='sheet.ac'&&!automaticAC){const out=element(doc,'output','',String(draft.effective_ac));out.dataset.gw5Computed='effective_ac';out.dataset.gw5EffectiveAcExtra='true';out.title=t('effectiveAC');out.setAttribute('aria-label',t('effectiveAC'));out.hidden=draft.effective_ac===draft.ac;box.append(out);}return box;
-    }
-    const box=element(doc,'section',n.type==='row'||n.type==='grid'?'gw5-row':`gw5-section gw5-${n.variant||'section'}`);
-    if(n.labelKey)box.append(element(doc,'h3','',t(n.labelKey)));
-    for(const child of n.variant==='skills'?sortSkillEntries(n.children||[],t,api.i18n.locale):n.children||[])box.append(node(child));
-    return box;
-  }
-  function header() {
-    const h=element(doc,'header','gw5-header');
-    if(view.portraitUrl||view.tokenUrl){const image=element(doc,'img','gw5-portrait');image.src=view.portraitUrl||view.tokenUrl;image.alt='';image.style.objectPosition=portraitPosition();h.append(image);h.classList.add('gw5-header--portrait');}
-    const identity=element(doc,'div','gw5-identity'),nameField=field({type:'textField',path:'core.name',labelKey:'name'});nameField.classList.add('gw5-name');identity.append(nameField);
-    const details=element(doc,'div','gw5-identity-line');
-    const parts=[sizeLabel(draft.size),draft.type,draft.alignment,draft.cr?`${t('cr')} ${draft.cr}`:''];
-    for(const part of parts.filter(value=>typeof value==='string'&&value.trim()))details.append(element(doc,'span','',part));
-    identity.append(details);
-    const editIdentity=iconButton(t('editIdentity'),'pencil',()=>{
-      const modal=managedModal(t('editIdentity')),body=element(doc,'div','gw5-modal-body');modal.append(body);
-      for(const [path,label,kind] of [['sheet.size','size','selectField'],['sheet.type','creatureType','textField'],['sheet.alignment','alignment','textField'],['sheet.cr','cr','textField'],['sheet.prof','proficiency','numberField']])body.append(field({path,labelKey:label,type:kind,...(path==='sheet.size'?{options:Object.entries(SIZE_KEYS).map(([value,labelKey])=>({value,labelKey}))}:{})}));
-      const settings=button(t('settings'),openRules);settings.prepend(icon(doc,'settings'));settings.dataset.gw5Options='rules';
-      body.append(settings,saveIndicator(),button(t('done'),async()=>{await flush();modal.close();}));modal.addEventListener('close',()=>render(),{once:true});
-    },!view.canEdit);editIdentity.classList.add('gw5-identity-edit');h.append(identity,editIdentity);return h;
   }
   function openRules(){
     const modal=managedModal(t('settings')),body=element(doc,'div','gw5-modal-body');modal.append(body);
@@ -568,30 +430,8 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     if(!editionAvailable)return;
     if(signal.aborted)return;
     if(player){player.render(notice);status();return;}
-    shell.replaceChildren();shell.append(notice);
-    if(!isItem)shell.append(header());
-    if(layout.body.tabs){
-      const navline=element(doc,'div','gw5-navline'),nav=element(doc,'nav','gw5-tabs');nav.setAttribute('aria-label',t('sheetTabs'));
-      for(const entry of layout.body.tabs){const b=button(t(entry.labelKey),async()=>{await flush();tab=entry.id;render();});b.setAttribute('aria-current',String(tab===entry.id));b.dataset.gw5Tab=entry.id;nav.append(b);}
-      navline.append(nav);
-      if(!isItem){
-        const actions=element(doc,'div','gw5-nav-actions');
-        const token=button(t('token'),()=>{});token.prepend(icon(doc,'token'));token.dataset.gw5Options='token';
-        token.onclick=openToken;
-        actions.append(token,button(t('effectPresets.title'),openPresets,!view.canEdit));
-        for(const kind of ['short','long']){
-          const rest=button(t(kind==='short'?'shortRest':'longRest'),()=>openRest(kind),!view.canEdit);
-          rest.prepend(icon(doc,kind==='short'?'sun':'moon'));rest.classList.add('gw5-rest-action');rest.dataset.gw5Rest=kind;actions.append(rest);
-        }
-        navline.append(actions);
-      }
-      shell.append(navline);const content=element(doc,'div','gw5-body');content.dataset.gw5Panel=tab;
-      const entries=layout.body.tabs.find(x=>x.id===tab).children;
-      if(tab==='main'&&type==='monster'){content.classList.add('gw5-monster-body');content.append(renderMonster({doc,t,node,field,button,iconButton,resource,layout,sortSkills:entries=>sortSkillEntries(entries,t,api.i18n.locale),draft:()=>draft,view:()=>view,edition:()=>edition,roll,changed,flush,openModal:managedModal,saveIndicator,onUpdate:render,sizeLabel,runAction,addFromCompendium:context.role==='gm'?addCompendiumActions:null}));}
-      else content.append(...renderTab(tab,entries));
-      shell.append(content);
-    }else {draft.rulesEdition??=edition;shell.append(itemEditor({doc,t,canEdit:view.canEdit,locale:api.i18n.locale,layout,type,field,button,modifiers,resource,changed,data:()=>draft,name:()=>name,edition:()=>edition,state:itemState}));}
-    const footer=element(doc,'footer','gw5-footer');for(const indicator of indicators)if(!indicator.isConnected)indicators.delete(indicator);retry=button(t('retrySave'),flush,!view.canEdit);retry.classList.add('gw5-save-retry');footer.append(element(doc,'small','','DnD 5e SRD'),saveIndicator(),retry);status();shell.append(footer);
+    draft.rulesEdition??=edition;
+    shell.replaceChildren(notice,itemEditor({doc,t,canEdit:view.canEdit,locale:api.i18n.locale,layout,type,field,button,modifiers,resource,changed,data:()=>draft,name:()=>name,edition:()=>edition,state:itemState,status:saveStatus}));status();
   }
   const automation=createAutomationUI({doc,t,field,button,api,context,compendiumOnly,modal:managedModal,data:()=>draft,edition:()=>edition,canEdit:()=>view.canEdit,changed,roll,commit:async next=>{draft=derive(next===undefined?draft:structuredClone(next),type,schema,edition);mark();await flush();render();}});
   function advancementParent(id){return Object.values(draft.advancementLedger?.parents||{}).find(parent=>parent.owned?.[0]===id);}
@@ -621,23 +461,14 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       draft=derive(plan.data,type,schema,edition);mark();await flush();render();
     }finally{builderBusy=false;shell.inert=false;void updates?.resume();}
   }
-  function advanceClass(id){
-    if(compendiumOnly){void runCharacterBuilder('level').catch(error);return;}
-    const parent=advancementParent(id);if(!view.canEdit||parent?.type!=='class')return;
-    // The choice modal owns a private draft; do not put its lifetime in the modal save queue.
-    void (async()=>{
-      const catalog=await system.catalog({draft,item:parent.item,operation:'sync'}),plan=await chooseAdvancement({doc,t,rollHitPoints,modal:managedModal,draft:structuredClone(draft),item:parent.item,catalog,signal,options:{classLevel:parent.classLevel,type,edition,update:true,onOpen:registerAdvancement},planner:(data,item,catalog,answers,options)=>syncAdvancementLevel(data,parent.id,options.classLevel,catalog,answers)});
-      if(!plan||signal.aborted)return;draft=derive(plan.data,type,schema,edition);mark();render();
-    })().catch(error);
-  }
   async function useActivity(path,item){await refreshEdition();if(!editionAvailable)return;requireEdition(item?.data,edition);await flush();const maps=context.sceneId?null:await api.maps.state();return system.activityUI.open({doc,source:{actorId:context.actorId,tokenId:context.tokenId||null,sceneId:context.sceneId||maps?.navigatingMapId||maps?.activeMapId},collection:path.replace(/^sheet\./,''),item});}
   const actionSourceOf=async()=>system.activityUI.context({actorId:context.actorId,tokenId:context.tokenId||null,sceneId:context.sceneId||null});
   const actionError=cause=>{if(signal.aborted)return;notice.textContent=t(cause?.code&&api.i18n.has(cause.code)?cause.code:'activityError');notice.hidden=false;};
-  async function runAction(kind,item){
+  async function runAction(kind,item,address){
     try{
       await refreshEdition();if(!editionAvailable)return;await flush();
       const args={doc,source:await actionSourceOf(),item:get(draft,'sheet.monsterActions',[]).find(row=>row.id===item.id)};
-      if(kind==='sequence')await system.monsterActions.openSequence(args);else if(kind==='casting')await system.monsterActions.openCasting(args);
+      if(kind==='sequence')await system.monsterActions.openSequence(args);else if(kind==='casting')await system.monsterActions.openCasting(args);else if(kind==='spell')await system.monsterActions.cast({...args,...address});
       else await system.activityUI.open({...args,collection:'monsterActions',direct:true});
     }catch(cause){actionError(cause);}
   }
@@ -654,10 +485,9 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       notice.textContent=`${entry.name} · ${t(result.success?'success':'failure')}${result.total===null?'':` · ${result.total} / ${result.dc}`}`;notice.hidden=false;updates?.invalidate?.();
     }catch(cause){actionError(cause);}
   }
-  const renderTab=createTabs({doc,t,field,node,button,iconButton,signal,api,context,compendiumOnly,roll,useActivity,repeatSave,cast:automation.cast,editEmbedded,flush,changed,error,dropError,removeEntry,advanceClass,advancementParent,openModal:managedModal,layout,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,edition:()=>edition});
-  if(type==='character'&&!isItem){
-    player=createCharacterSheet({doc,t,api,context,root:shell,signal,storage,field,button,roll,changed,flush,render,dropError,repeatSave,openPresets,openToken,openRules,saveStatus,portraitPosition,removeEntry,useActivity,damageTraits,
-      act:perform,openModal:managedModal,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,name:()=>name,edition:()=>edition,rest:openRest,build:mode=>{void runCharacterBuilder(mode).catch(error);},
+  if(!isItem){
+    player=(type==='monster'?createMonsterSheet:createCharacterSheet)({doc,t,api,context,root:shell,signal,storage,field,button,roll,changed,flush,render,dropError,repeatSave,openPresets,openToken,openRules,saveStatus,portraitPosition,removeEntry,useActivity,damageTraits,
+      act:perform,openModal:managedModal,itemLayouts:system.layouts,draft:()=>draft,view:()=>view,name:()=>name,edition:()=>edition,rest:openRest,saveIndicator,editOwned,runAction,addFromCompendium:addCompendiumActions,build:mode=>{void runCharacterBuilder(mode).catch(error);},
       hitDice:automation.hitDiceSettings,damageControls:parent=>automation.damageControls(parent),hold:()=>{editing++;let held=true;return()=>{if(held){held=false;editing--;void updates?.resume();}};},
       mutate:change=>{if(!view.canEdit)return;change(draft);draft=derive(draft,type,schema,edition);mark();render();}});
     await player.ready;if(signal.aborted)return;
@@ -702,7 +532,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
           draft=derive(plan.data,type,schema,edition);mark();const parent=draft.advancementLedger?.parents?.[plan.parentId];entry=['features','spells','weapons','inventory','equipment','effects'].flatMap(key=>draft[key]||[]).find(entry=>entry.id===parent?.owned?.[0]);
           if(plan.warnings?.length){notice.textContent=t('advancementManualNotice');notice.hidden=false;}
         }else {entry=ownedItem(item,draft);changed(target.path,[...get(draft,target.path,[]),entry],{internal:true});}
-        if(player){player.tab=characterTab(target.path);player.reveal(target.path);}else{tab=target.tab;renderTab.revealItem?.(target.path);}
+        if(type==='character')player.tab=characterTab(target.path);player.reveal(target.path);
         render();
         const row=entry&&shell.querySelector(`[data-entry-id="${entry.id}"]`);
         row?.classList.add('gw5-item--added');row?.scrollIntoView({block:'nearest'});

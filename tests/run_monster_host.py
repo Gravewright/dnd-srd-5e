@@ -52,8 +52,8 @@ def main():
                 def command(user,action,payload):return domain.command(campaign.pk,user.pk,'compendiums',action,payload,uuid.uuid4())
                 all_packs=domain.state(campaign.pk,gm.pk,'compendiums')['packs']
                 monsters=[p for p in all_packs if p['entries'] and p['entries'][0]['kind']=='actor']
-                self.assertEqual(len(monsters),2)
-                self.assertEqual(sum(len(p['entries']) for p in monsters),647)
+                # A table offers only the edition it plays; a new one starts with the 2014 rules.
+                self.assertEqual([len(p['entries']) for p in monsters],[317])
                 self.assertFalse(any(p['id'] in {x['id'] for x in monsters} for p in domain.state(campaign.pk,player.pk,'compendiums')['packs']))
                 for pack in monsters:
                     entry=next(e for e in pack['entries'] if e['name']=='Aboleth')
@@ -69,7 +69,7 @@ def main():
                     command(gm,'permissions',{'packId':pack['id'],'level':'read'})
                     self.assertEqual(command(player,'read',payload),raw)
                     with self.assertRaises(MapError):command(player,'import',payload)
-                self.assertEqual(Actor.objects.filter(campaign=campaign).count(),2)
+                self.assertEqual(Actor.objects.filter(campaign=campaign).count(),1)
         import types
         module=types.ModuleType('monster_native_checks')
         module.MonsterImportTests=MonsterImportTests

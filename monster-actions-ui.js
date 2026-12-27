@@ -1,5 +1,5 @@
 import {numeric} from './rules.js';
-import {ACTION_GROUPS,actionBlocked,addMissingActions,castingLevels,castingUses,choosesDamage,hasLimits,optionName,sequenceSlots,setRecharged,slotOptions,takeSlot} from './monster-actions.js';
+import {addMissingActions,castingLevels,castingUses,hasLimits,optionName,sequenceSlots,slotOptions,takeSlot} from './monster-actions.js';
 import {compendiumItem} from './item-drop.js';
 import {matchesEdition} from './edition.js';
 
@@ -66,6 +66,7 @@ export function createMonsterActions(host,system,ui){
     return ui.open({doc,source,collection:item.type==='weapon'?'attacks':'monsterActions',item,direct:true});
   }
   async function cast({doc,source,item,group,spell,slot=group,level}){
+    source=await ui.context(source);
     const entry=item.data.casting.groups[group].spells[spell];
     return ui.open({doc,source,collection:'monsterActions',item,spell:await spellOf(entry.ref),casting:{group,spell,slot,...(level?{level}:{})},direct:true});
   }
@@ -154,44 +155,5 @@ export function createMonsterActions(host,system,ui){
     }
     draw();return window;
   }
-  return {use,openSequence,openCasting,addFromCompendium};
-}
-
-/** The buttons of one stat block, grouped the way the block prints them. */
-export function renderMonsterActions(env){
-  const {doc,t,button,field}=env,root=el(doc,'div','gw5-monster-actions'),draft=env.draft(),edition=env.edition(),editable=env.view().canEdit;
-  const rows=(draft.monsterActions||[]).filter(item=>matchesEdition(item.data,edition));
-  const change=(id,update)=>{const list=structuredClone(env.draft().monsterActions||[]),row=list.find(item=>item.id===id);if(!row)return;update(row,list);env.changed('sheet.monsterActions',list);env.onUpdate?.();};
-  const head=el(doc,'div','gw5-row gw5-monster-actions-tools');
-  if(choosesDamage(draft))head.append(env.chooser(t('monsterDamageChoice'),[['',t('damageUntyped')],...env.damageTypes],draft.chosenDamageType||'',value=>{env.changed('sheet.chosenDamageType',value);env.onUpdate?.();}));
-  if(env.addFromCompendium){const add=button(t('monsterAddActions'),env.addFromCompendium,!editable);add.dataset.gw5AddActions='';head.append(add);}
-  if(head.childElementCount)root.append(head);
-  for(const group of ACTION_GROUPS){
-    const list=rows.filter(item=>item.data.group===group);if(!list.length)continue;
-    const box=el(doc,'div','gw5-list gw5-monster-action-group');box.dataset.gw5ActionGroup=group;
-    box.append(el(doc,'h4','',t({action:'monsterActionButtons',bonus:'bonusAction',reaction:'reaction',legendary:'dnd5e.ui.acoes.lendarias',trait:'monsterTraits'}[group])));
-    for(const item of list){
-      const data=item.data,row=el(doc,'article','gw5-item gw5-monster-action'),details=el(doc,'details','gw5-monster-action-text'),blocked=actionBlocked(draft,item);row.dataset.entryId=item.id;row.dataset.gw5MonsterAction=item.name;
-      details.append(el(doc,'summary','',item.name),el(doc,'p','gw5-item-description',data.description||''));row.append(details);
-      const badges=el(doc,'div','gw5-row gw5-monster-action-limits');
-      if(data.rechargeRoll)badges.append(rechargeToggle(env,item,ready=>{const next=structuredClone(env.draft());setRecharged(next,item.id,ready);env.changed('sheet.monsterActions',next.monsterActions);env.onUpdate?.();}));
-      if(data.uses&&numeric(data.uses.max)>0)badges.append(env.pips(t(data.recharge==='long'?'monsterPerDay':'dnd5e.ui.usos'),numeric(data.uses.value),numeric(data.uses.max),value=>change(item.id,target=>{target.data.uses.value=value;})));
-      if(data.legendaryCost)badges.append(el(doc,'span','gw5-item-detail',t(data.legendaryCost===1?'monsterLegendaryCostOne':'monsterLegendaryCost',{count:data.legendaryCost})));
-      if(data.usedThisRound)badges.append(el(doc,'span','gw5-item-detail',t('monsterUsedThisRound')));
-      if(JSON.stringify(data.sequence||'').includes('"heads"')){const heads=field({type:'numberField',path:'sheet.heads',labelKey:'monsterHeads'});heads.dataset.gw5Heads='';badges.append(heads);}
-      if(badges.childElementCount)row.append(badges);
-      const controls=el(doc,'div','gw5-row gw5-item-actions');
-      const act=(label,run)=>{const node=button(t(label),run,!editable||!!blocked);node.classList.add('gw5-monster-action-use');node.setAttribute('aria-label',`${t(label)} · ${item.name}`);if(blocked)node.title=t(blocked);controls.append(node);return node;};
-      if(data.sequence)act('monsterSequence',()=>env.runAction('sequence',item)).dataset.gw5Sequence='';
-      if(data.casting)act('dnd5e.ui.magias',()=>env.runAction('casting',item)).dataset.gw5Casting='';
-      if(data.activities?.length||!data.sequence&&!data.casting)act('useActivity',()=>env.runAction('activity',item)).dataset.gw5UseAction='';
-      row.append(controls);box.append(row);
-    }
-    root.append(box);
-  }
-  return root;
-}
-export function rechargeToggle({doc,t,button,view},item,onChange){
-  const {min,ready}=item.data.rechargeRoll,label=t('monsterRecharge',{range:min>=6?'6':`${min}–6`}),node=button(label,()=>onChange(!ready),!view().canEdit);
-  node.classList.add('gw5-monster-recharge');node.dataset.gw5Recharge='';node.setAttribute('aria-pressed',String(ready!==false));node.title=t(ready!==false?'monsterRecharged':'monsterNotRecharged');node.setAttribute('aria-label',`${label} · ${item.name} · ${node.title}`);return node;
+  return {use,openSequence,openCasting,cast,addFromCompendium};
 }

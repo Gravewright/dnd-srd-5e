@@ -14,8 +14,8 @@ export function fittingColumns(columns,width,fixed=0,name=NAME_WIDTH){
   return kept.map(column=>column.id);
 }
 
-/** One list for every tab: 30px rows that use, open, move and carry the same menu. */
-export function createLists({doc,t,signal,root,locale,prefs}) {
+/** One list for every tab: 30px rows that use, move and carry the same menu. Only edit mode opens a row to its whole text. */
+export function createLists({doc,t,signal,root,locale,prefs,read}) {
   const open=new Set(),state=new Map();let floating=null,tooltip=null,drag=null;
   const of=tab=>{if(!state.has(tab))state.set(tab,{query:'',filter:'all'});return state.get(tab);};
   const collator=()=>new Intl.Collator(locale(),{sensitivity:'base',numeric:true});
@@ -76,19 +76,23 @@ export function createLists({doc,t,signal,root,locale,prefs}) {
   }
 
   // ---- list
-  const fixed=edit=>edit?18+GAP+20+GAP+66:20+GAP+22;
+  const fixed=edit=>edit?18+GAP+20+GAP+66:22;
   /** The widest name and the widest value of each column, read once per drawn list. */
   function measure(view){
     if(view.gw5Sizes)return view.gw5Sizes;
     const wide=nodes=>Math.ceil(Math.max(0,...[...nodes].map(node=>node.getBoundingClientRect().width)));
     view.dataset.hidden='';view.classList.add('gw5-measuring');
-    const sizes={name:wide(view.querySelectorAll('.gw5-line-name,.gw5-group h3')),columns:(view.gw5Columns||[]).map(column=>({...column,width:Math.min(CELL_WIDTH,Math.max(column.width,wide(view.querySelectorAll(`.gw5-cell-${column.id}`))))}))};
+    const sizes={name:wide(view.querySelectorAll('.gw5-group:not([data-lead]) :is(.gw5-line-name,h3)')),columns:(view.gw5Columns||[]).map(column=>{const full=Math.max(column.width,wide(view.querySelectorAll(`.gw5-cell-${column.id}`))+GAP);return {...column,full,width:Math.min(CELL_WIDTH,full)};})};
     view.classList.remove('gw5-measuring');if(sizes.name)view.gw5Sizes=sizes;return sizes;
   }
   function fit(){
     for(const view of root.querySelectorAll('[data-gw5-list]')){
-      const {name,columns}=measure(view),edit=view.dataset.edit==='true',shown=fittingColumns(columns,view.clientWidth,fixed(edit)+GAP,name);
-      const tracks=[...(edit?['18px']:[]),'20px','minmax(0,1fr)',...columns.filter(column=>shown.includes(column.id)).map(column=>`${column.width}px`),edit?'66px':'22px'];
+      const {name,columns:measured}=measure(view),edit=view.dataset.edit==='true',base=view.gw5Columns||[],take=list=>fittingColumns(list,view.clientWidth,fixed(edit)+GAP,name);
+      // Where one line per value does not fit, a value takes a second line before its column leaves.
+      const tight=view.clientWidth>=400&&take(measured).length<measured.length,columns=tight?measured.map((column,index)=>({...column,width:base[index].width})):measured,shown=take(columns);
+      const kept=columns.filter(column=>shown.includes(column.id));let spare=view.clientWidth-fixed(edit)-GAP-name-kept.reduce((sum,column)=>sum+column.width+GAP,0);
+      const tracks=[...(edit?['18px','20px']:[]),'minmax(0,1fr)',...kept.map(column=>{const more=Math.max(0,Math.min(spare,column.full-column.width));spare-=more;return `${column.width+more}px`;}),edit?'66px':'22px'];
+      for(const group of view.querySelectorAll('.gw5-group[data-lead]'))group.style.setProperty('--gw5-name-span',1+group.dataset.lead.split(' ').filter(id=>shown.includes(id)).length);
       view.style.setProperty('--gw5-columns',tracks.join(' '));
       view.dataset.hidden=columns.filter(column=>!shown.includes(column.id)).map(column=>column.id).join(' ');
     }
@@ -121,31 +125,33 @@ export function createLists({doc,t,signal,root,locale,prefs}) {
   }
   function line(tab,row,columns,{edit,move,redraw,section}){
     const article=el(doc,'article','gw5-line'),grid=el(doc,'div','gw5-grid'),key=`${tab}:${row.id}`,reorder=section.move||move,sortable=!!move&&manual(tab);
-    if(row.entryId)article.dataset.entryId=row.entryId;article.dataset.gw5Row=row.id;if(row.off)article.classList.add('gw5-off');
+    if(row.entryId)article.dataset.entryId=row.entryId;Object.assign(article.dataset,row.data||{});article.dataset.gw5Row=row.id;if(row.off)article.classList.add('gw5-off');
     if(edit)grid.append(el(doc,'span','gw5-grip',sortable?'⠿':''));
-    const toggle=el(doc,'button','gw5-chevron');toggle.type='button';toggle.tabIndex=-1;toggle.append(icon(doc,'chevron'));toggle.setAttribute('aria-label',t('sheet.details',{name:row.name}));
-    const name=el(doc,'button','gw5-line-name');name.type='button';name.dataset.gw5Key=`row-${key}`;
+    const toggle=edit?el(doc,'button','gw5-chevron'):null;if(toggle){toggle.type='button';toggle.tabIndex=-1;toggle.append(icon(doc,'chevron'));toggle.setAttribute('aria-label',t('sheet.details',{name:row.name}));}
+    const name=el(doc,'button','gw5-line-name');name.type='button';name.dataset.gw5Key=`row-${key}`;Object.assign(name.dataset,row.useData||{});if(row.blocked)name.title=row.blocked;
     name.append(el(doc,'span','',row.name));for(const mark of row.marks||[]){const tag=el(doc,'abbr','gw5-mark',mark.text);tag.title=mark.title;name.append(tag);}
     if(row.sub)name.append(' ',el(doc,'small','',row.sub));
     const dots=el(doc,'button','gw5-dots');dots.type='button';dots.tabIndex=-1;dots.append(icon(doc,'dots'));dots.setAttribute('aria-haspopup','menu');dots.setAttribute('aria-label',t('sheet.menu',{name:row.name}));
     let detail=null;
+    /** Values whose column does not fit this window. */
+    const rest=(cls,labels)=>{const hidden=el(doc,'dl',cls);for(const column of columns){const content=row.cells?.[column.id];if(content===null||content===undefined||content==='')continue;const item=el(doc,'div',`gw5-hidden-${column.id}`),copy=content.nodeType?row.plain?.[column.id]:content;if(!copy)continue;const label=el(doc,'dt',labels?'':'gw5-sr',column.label);item.append(label,el(doc,'dd','',copy));hidden.append(item);}return hidden.childElementCount?hidden:null;};
     const show=value=>{
       toggle.setAttribute('aria-expanded',String(value));article.classList.toggle('gw5-open',value);
       if(value)open.add(key);else open.delete(key);
       if(value&&!detail){detail=el(doc,'div','gw5-detail');
-        const hidden=el(doc,'dl','gw5-detail-hidden');for(const column of columns){const content=row.cells?.[column.id];if(content===null||content===undefined||content==='')continue;const item=el(doc,'div',`gw5-hidden-${column.id}`),copy=content.nodeType?row.plain?.[column.id]:content;if(!copy)continue;item.append(el(doc,'dt','',column.label),el(doc,'dd','',copy));hidden.append(item);}
-        if(hidden.childElementCount)detail.append(hidden);const body=row.detail?.();if(body)detail.append(...[body].flat());article.append(detail);}
+        const hidden=rest('gw5-detail-hidden',true);if(hidden)detail.append(hidden);const body=row.detail?.();if(body)detail.append(...[body].flat());article.append(detail);}
       else if(!value){detail?.remove();detail=null;}
     };
-    toggle.onclick=()=>show(!open.has(key));
-    name.onclick=event=>{if(row.use)void row.use(event);else show(!open.has(key));};if(!row.use)name.setAttribute('aria-expanded',String(open.has(key)));
-    const items=()=>[...(row.menu?.()||[]),sortable&&{id:'up',label:t('sheet.moveUp'),run:()=>shift(-1),disabled:section.rows.indexOf(row)<=0},sortable&&{id:'down',label:t('sheet.moveDown'),run:()=>shift(1),disabled:section.rows.indexOf(row)>=section.rows.length-1}];
+    const text=()=>read(row.name,row.detail?.());
+    if(toggle)toggle.onclick=()=>show(!open.has(key));
+    name.onclick=event=>{if(row.use)void row.use(event);else if(edit)show(!open.has(key));else if(row.detail)text();};if(!row.use&&edit)name.setAttribute('aria-expanded',String(open.has(key)));
+    const items=()=>[!edit&&row.detail&&{id:'read',label:t('sheet.read'),run:text},...(row.menu?.()||[]),sortable&&{id:'up',label:t('sheet.moveUp'),run:()=>shift(-1),disabled:section.rows.indexOf(row)<=0},sortable&&{id:'down',label:t('sheet.moveDown'),run:()=>shift(1),disabled:section.rows.indexOf(row)>=section.rows.length-1}];
     const shift=step=>{const index=section.rows.indexOf(row),target=index+step;if(target<0||target>=section.rows.length)return;reorder(row.id,step<0?section.rows[target].id:section.rows[target+1]?.id??null,section.rows.map(item=>item.id));};
     dots.onclick=()=>menu(items(),dots);
     grid.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();menu(items(),name,event.clientX||event.clientY?{x:event.clientX,y:event.clientY}:undefined);};
-    grid.append(toggle,name,...columns.map(column=>cell(column,row.cells?.[column.id])));
+    if(toggle)grid.append(toggle);grid.append(name,...columns.map(column=>cell(column,row.cells?.[column.id])));
     if(edit){const tools=el(doc,'span','gw5-line-tools');tools.append(...(row.tools?.()||[]),dots);grid.append(tools);}else grid.append(dots);
-    article.append(grid);show(open.has(key));
+    article.append(grid);if(edit)show(open.has(key));else{const hidden=rest('gw5-line-rest',false);if(hidden)article.append(hidden);}
     article.addEventListener('keydown',event=>{
       if(event.target.matches('input,select,textarea'))return;
       const move=step=>{const names=[...root.querySelectorAll('.gw5-line-name')],next=names[names.indexOf(name)+step];next?.focus();next?.scrollIntoView({block:'nearest'});};
@@ -166,17 +172,18 @@ export function createLists({doc,t,signal,root,locale,prefs}) {
     const view=el(doc,'div','gw5-list-view'),used=columns.filter(column=>column.always&&edit||sections.some(section=>section.rows.some(row=>{const value=row.cells?.[column.id];return value!==undefined&&value!==null&&value!=='';})));
     view.dataset.gw5List=tab;view.dataset.edit=String(edit);view.gw5Columns=used;let shown=0;
     for(const source of sections){
-      const section={...source,rows:visible(tab,source.rows)};if(!section.rows.length&&!(source.keep&&!of(tab).query&&of(tab).filter==='all'))continue;
-      shown++;const box=el(doc,'section','gw5-group');box.dataset.gw5Group=section.id;const head=el(doc,'header','gw5-grid'),key=`${tab}:${section.id}`;
-      const fold=el(doc,'button','gw5-chevron');fold.type='button';fold.append(icon(doc,'chevron'));fold.setAttribute('aria-label',t('sheet.section',{name:section.title}));fold.dataset.gw5Key=`fold-${key}`;
+      const section={...source,rows:visible(tab,source.rows)};if(!section.rows.length&&!section.body&&!(source.keep&&!of(tab).query&&of(tab).filter==='all'))continue;
+      shown++;const box=el(doc,'section','gw5-group');box.dataset.gw5Group=section.id;const head=el(doc,'header','gw5-grid');
       const title=el(doc,'h3','',section.title);if(section.extra)title.append(section.extra);
-      const body=el(doc,'div','gw5-lines');
-      const toggle=folded=>{fold.setAttribute('aria-expanded',String(!folded));box.classList.toggle('gw5-folded',folded);body.replaceChildren(...(folded?[]:section.rows.map(row=>line(tab,row,used,{edit,move,section}))));};
-      fold.onclick=()=>{const folded=!prefs.get().folded?.[key];prefs.set('folded',key,folded);toggle(folded);};
-      if(edit)head.append(el(doc,'span'));
-      head.append(fold,title,...used.map(column=>{const label=cell(column,section.rows.some(row=>row.cells?.[column.id]!==undefined&&row.cells[column.id]!==null&&row.cells[column.id]!=='')?column.label:'');return label;}),el(doc,'span'));
+      const body=el(doc,'div','gw5-lines'),filled=column=>section.rows.some(row=>{const value=row.cells?.[column.id];return value!==undefined&&value!==null&&value!=='';}),first=used.findIndex(filled);
+      // Columns this section leaves empty next to the name give it their room.
+      const lead=section.aside?[]:used.slice(0,first<0?used.length:first),own=used.slice(lead.length);if(lead.length)box.dataset.lead=lead.map(column=>column.id).join(' ');
+      body.append(...[section.facts,section.body].filter(Boolean),...section.rows.map(row=>line(tab,row,own,{edit,move,section})));
+      if(edit)head.append(el(doc,'span'),el(doc,'span'));
+      if(section.aside){section.aside.classList.add('gw5-section-aside');head.append(title,section.aside);}
+      else head.append(title,...own.map(column=>cell(column,filled(column)?column.label:'')),el(doc,'span'));
       if(source.drop&&move)droppable(box,item=>!!item.key&&item.section!==section.id,source.drop);
-      box.append(head,body);toggle(!!prefs.get().folded?.[key]&&!of(tab).query);view.append(box);
+      box.append(head,body);view.append(box);
     }
     if(!shown)view.append(el(doc,'p','gw5-empty',t(sections.some(section=>section.rows.length)?'noResults':'empty')));
     return view;

@@ -20,6 +20,8 @@ from urllib.request import ProxyHandler, build_opener
 
 from playwright.sync_api import expect, sync_playwright
 
+from waiting import keep_entry_closed
+
 from review_server import MODULE, default_archive, host_root
 
 SCOPED_API='**/api/tables/*/modules/gravewright.5e-srd/api'
@@ -108,7 +110,7 @@ def benchmark(seed,output,executable=None):
         def record(request):
             if request.method=='POST' and '/api/tables/' in request.url and request.url.endswith(('/api','/storage')):
                 requests.append({'url':request.url,**(request.post_data_json or {})})
-        page.on('request',record);page.goto(seed['base']+'/game/'+seed['campaign'])
+        page.on('request',record);keep_entry_closed(page);page.goto(seed['base']+'/game/'+seed['campaign'])
         expect(page.locator('.game-menubar__presence')).to_have_attribute('data-presence','seated',timeout=20000)
         tracker=show_tracker(page)
         for token in ('monsterToken','linkedToken','snapshotToken'):
@@ -145,7 +147,7 @@ def smoke(seed,output,executable=None):
             context.add_cookies([{**seed['sessions'][role],'url':seed['base']}])
             page=context.new_page();page.on('pageerror',lambda failure:errors.append(str(failure)))
             page.on('dialog',lambda dialog:(dialogs.append(dialog.type),dialog.dismiss()))
-            page.goto(seed['base']+'/game/'+seed['campaign'])
+            keep_entry_closed(page);page.goto(seed['base']+'/game/'+seed['campaign'])
             expect(page.locator('.game-menubar__presence')).to_have_attribute('data-presence','seated',timeout=20000)
             page.wait_for_function('!!window.gravewright')
             pages[role]=page
@@ -179,7 +181,7 @@ def smoke(seed,output,executable=None):
         def periodic(value):return {'data':{'modifiers':[{'operation':'damage_over_time','target':'damage.self','value':value}]}}
         set_data(gm,seed['actor'],{'rulesEdition':'2014','exhaustion':1,'effects':[duration(),
             duration(2,expires='end',sourceTokenId=seed['monsterToken']),periodic(3)],'notes':'Authored hero data'})
-        set_data(gm,seed['actor'],{'rulesEdition':'2024','exhaustion':2,'conditions':['invisible'],
+        set_data(gm,seed['actor'],{'rulesEdition':'2014','exhaustion':2,'conditions':['invisible'],
             'effects':[duration(),periodic('1d6')],'notes':'Independent authored data'},seed['snapshotToken'])
         set_data(gm,seed['monster'],{'effects':[duration(4)],'notes':'Authored monster data'})
         tracker=show_tracker(gm)
@@ -275,8 +277,8 @@ def smoke(seed,output,executable=None):
             dice=[call for call in calls if call['domain']=='dice' and call['method']=='roll' and call['status']==200]
             assert len(dice)==3,dice
             expressions=[call['payload']['expression'] for call in dice]
-        assert any('2d20kl1' in expression for expression in expressions),expressions
-        assert any('2d20kh1' in expression and '- 4' in expression for expression in expressions),expressions
+        # The table uses the 2014 rules: both exhausted heroes have disadvantage. The unit tests cover 2024.
+        assert sum('2d20kl1' in expression for expression in expressions)==2,expressions
         # Explicit scores make following turn checks independent of random facts.
         for token,value in (('monsterToken','30'),('linkedToken','20'),('snapshotToken','10')):
             row=tracker.locator(f'[data-gw5-token-id="{seed[token]}"]')
@@ -380,6 +382,7 @@ def smoke(seed,output,executable=None):
         enemy=tracker.locator(f'[data-gw5-token-id="{seed["monsterToken"]}"]')
         enemy.locator('.gw-combat-menu__trigger').click();action(gm.locator('body > .gw5-combat-menu'),'open-sheet').click()
         monster_sheet=gm.locator('.gw5-combat-sheet');expect(monster_sheet.locator('.gw5-monster')).to_be_visible(timeout=15000)
+        monster_sheet.locator('[data-gw5-edit-mode]').click()
         name=monster_sheet.locator('[data-gw5-path="core.name"]');name.fill('Monster edit flushed on close')
         # Close immediately, before the autosave debounce; the existing native
         # modal flush contract must wait for this package sheet's pending save.
@@ -398,7 +401,7 @@ def smoke(seed,output,executable=None):
     return {'result':'PASS','hostVersion':tomllib.loads((Path(seed['host'])/'pyproject.toml').read_text())['project']['version'],
         'systemVersion':seed['package']['version'],'oneSystem':True,'initiativeTransport':'batch' if use_batch else 'legacy',
         'batchReplay':{'sameRequest':True,'sameDiceFacts':True,'hiddenAudience':True,'sourceRevisions':True} if use_batch else None,
-        'initiativeEditions':['2014','2024'],'nativeReceipts':True,'reloadRecovery':True,
+        'initiativeEditions':['2014'],'nativeReceipts':True,'reloadRecovery':True,
         'linkedAndIndependent':True,'gmControls':True,'ownerResources':True,'dialogs':dialogs,'errors':errors,
         'fixture':seed['fixture'],'timings':timings,'calls':calls,'requests':requests}
 

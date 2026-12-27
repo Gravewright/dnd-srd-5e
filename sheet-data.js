@@ -1,5 +1,5 @@
 import {matchesEdition} from './edition.js';
-import {tracksUses,ABILITIES,numeric,mod,get,armorState,effectiveAbilityScore,mechanicalTraits,modifiers,modifierValue,skillAbility,skillModifier,spellFormula,spellRollKind,spellSaveDC,weaponBonuses,rollFormula,rollContext,conditionalArmorChanges} from './rules.js';
+import {tracksUses,ABILITIES,DAMAGE_TYPES,numeric,mod,get,armorState,effectiveAbilityScore,mechanicalTraits,modifiers,modifierValue,skillAbility,skillModifier,spellFormula,spellRollKind,spellSaveDC,weaponBonuses,rollFormula,rollContext,conditionalArmorChanges} from './rules.js';
 
 // Pure data behind the character sheet: where an entry belongs, what its row shows and where each number comes from.
 export const ITEM_LISTS=['weapons','spells','features','inventory','equipment'];
@@ -76,6 +76,18 @@ export function rowValues(d,item,path){
   else if(item?.type==='consumable')result.uses={kind:'quantity',value:quantityOf(item)};
   return result;
 }
+/** What a stat block action prints: attack bonus or save, and one entry per damage type. */
+export function blockValues(d,item){
+  const activities=Array.isArray(item?.data?.activities)?item.data.activities:[],attack=item?.type==='weapon'?rowValues(d,item,'weapons'):null;
+  const kind=activity=>['healing','temporary'].includes(activity?.damageKind)?activity.damageKind:'damage';
+  const shown=(part,activity)=>({kind:kind(activity),formula:shortFormula(part.formula),type:DAMAGE_TYPES.includes(part.type)?part.type:'',...(part.type==='chosen'?{chosen:true}:{})});
+  if(attack){
+    const own=attack.damage?{kind:'damage',formula:attack.damage.formula,type:attack.damage.type,...(activities[0]?.parts?.[0]?.type==='chosen'?{chosen:true}:{})}:null,main=activities.find(activity=>activity.attack)||activities[0];
+    return {hit:attack.hit,damage:[...(own?[own]:[]),...(main?.parts||[]).slice(1).map(part=>shown(part,main))]};
+  }
+  const save=activities.find(activity=>Number.isInteger(activity.saveDC)),harm=activities.find(activity=>activity.parts?.length);
+  return {hit:save?{kind:'save',abilities:[...new Set([save.saveAbility,...(save.saveOptions||[])])].filter(id=>ABILITIES.includes(id)),dc:save.saveDC}:null,damage:(harm?.parts||[]).map(part=>shown(part,harm))};
+}
 function attackTotal(d,item){
   const ability=ABILITIES.includes(item?.data?.spell_ability)?item.data.spell_ability:null;
   return ability?sum(spellSources(d,'spell.attack',ability)):numeric(d.spell?.attack);
@@ -148,13 +160,30 @@ export function carrying(d,edition=d.rulesEdition){
 }
 /** The stat header each spell text starts with repeats the row. The rule starts after its Duration line. */
 export function spellRule(text){const match=/^[\s\S]*?\bDuration:[^\n]*\n/.exec(String(text||''));return match&&match[0].length<900?text.slice(match[0].length).trim():String(text||'');}
-/** Rejoin lines broken by the PDF column and keep real paragraphs. */
+const COLUMN=70,ENDED=/[.:!?)]$/,OPENS=/^(?:[•\-–]|(?:At Will|\d+\/Day|Cantrips|\d(?:st|nd|rd|th)[ -]level)[^:]{0,40}:)/i;
+const bullets=rows=>rows.reduce((result,row)=>{if(result.at(-1)==='•')result[result.length-1]=`• ${row}`;else result.push(row);return result;},[]);
+function rejoin(rows){
+  const result=[];
+  for(const row of rows){const last=result.at(-1);if(last!==undefined&&!ENDED.test(last)&&!OPENS.test(row)&&last!=='•')result[result.length-1]=/[a-z]-$/.test(last)?last.slice(0,-1)+row:`${last} ${row}`;else if(last==='•')result[result.length-1]=`• ${row}`;else result.push(row);}
+  return result;
+}
+/** Rejoin lines broken by the PDF column and keep real paragraphs. Next to a line longer than a column, a run of short lines was broken only when most of them continue a sentence. */
 export function paragraphs(text){
-  return String(text||'').replace(/\r/g,'').split(/\n\s*\n/).flatMap(block=>{
-    const rows=block.split('\n').map(row=>row.trim()).filter(Boolean),result=[];
-    for(const row of rows){const last=result.at(-1);if(last!==undefined&&!/[.:!?)]$/.test(last)&&!/^[•\-–]/.test(row)&&last!=='•')result[result.length-1]=/[a-z]-$/.test(last)?last.slice(0,-1)+row:`${last} ${row}`;else if(last==='•')result[result.length-1]=`• ${row}`;else result.push(row);}
-    return result;
+  const clean=String(text||'').replace(/\r/g,'').replace(/\u00ad/g,''),column=clean.split('\n').every(row=>row.trim().length<=COLUMN);
+  return clean.split(/\n\s*\n/).flatMap(block=>{
+    const rows=block.split('\n').map(row=>row.trim()).filter(Boolean);if(column)return rejoin(rows);
+    const runs=[];for(const row of rows){const short=row.length<=COLUMN,last=runs.at(-1);if(short&&last?.short)last.rows.push(row);else runs.push({short,rows:[row]});}
+    return runs.flatMap(({short,rows})=>{const open=rows.slice(1).filter((_,index)=>!ENDED.test(rows[index]));return short&&open.length&&open.filter(row=>/^[a-z\d]/.test(row)).length*2>open.length?rejoin(rows):bullets(rows);});
   });
+}
+/** Paragraphs, titles and tables: rows written as "a | b | c" that follow each other are one table. */
+export function readingBlocks(text){
+  const blocks=[],lines=paragraphs(text);
+  lines.forEach((line,index)=>{
+    const cells=line.split(/\s*\|\s*/),last=blocks.at(-1);
+    if(cells.length<2)blocks.push({text:line,...(index<lines.length-1&&/^[A-Z][A-Za-z'’ ]{2,38}$/.test(line)&&lines.length>2?{heading:true}:{})});else if(last?.rows&&last.rows[0].length===cells.length)last.rows.push(cells);else blocks.push({rows:[cells]});
+  });
+  return blocks.map(block=>block.rows?.length===1?{text:block.rows[0].join(' | ')}:block);
 }
 
 // ---- typed amounts: -7 hurts, +5 heals, 20 sets.

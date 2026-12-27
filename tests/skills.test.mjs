@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ABILITIES,SKILLS,derive,skillAbility,skillModifier,rollFormula,rollContext} from '../rules.js';
-import {sortSkillEntries} from '../sheet.js';
 
 const read=file=>JSON.parse(readFileSync(new URL(`../${file}`,import.meta.url),'utf8'));
 const schemas=Object.fromEntries(['character','monster'].map(type=>[type,read(`schemas/${type}.schema.json`)]));
@@ -64,26 +63,9 @@ test('invalid legacy skill links safely fall back and are not saved as invalid e
   assert.equal(skillAbility(d,'perception'),'wis');assert.equal(Object.hasOwn(d.skills.perception,'ability'),false);
 });
 
-test('character and monster skills sort by translated labels in the active locale without changing declarative order',()=>{
-  // The production layout is the source of its label keys, including translations
-  // whose identifiers intentionally differ from their English display names.
-  const collect=(node,result=[])=>{
-    if(node.type==='rollableStat'&&/^sheet\.skills\.[^.]+\.mod$/.test(node.modPath||''))result.push(node);
-    for(const child of Object.values(node))if(child&&typeof child==='object'){
-      if(Array.isArray(child))child.forEach(value=>value&&typeof value==='object'&&collect(value,result));
-      else collect(child,result);
-    }
-    return result;
-  };
-  for(const type of Object.keys(schemas)){
-    const skills=collect(read(`layouts/${type}.sheet.gw.json`)),original=skills.map(entry=>entry.labelKey);
-    assert.equal(skills.length,18);
-    for(const locale of ['en','pt-BR','es']){
-      const messages=read(`locales/${locale}.json`),t=key=>messages[key],sorted=sortSkillEntries(skills,t,locale),names=sorted.map(entry=>t(entry.labelKey));
-      assert.ok(names.every(name=>typeof name==='string'));
-      assert.deepEqual(names,[...names].sort(new Intl.Collator(locale,{sensitivity:'base',numeric:true}).compare));
-      if(locale==='pt-BR')assert.ok(names.indexOf('Furtividade')<names.indexOf('História'));
-    }
-    assert.deepEqual(skills.map(entry=>entry.labelKey),original);
+test('every skill has a name in each language, the one both sheets list and sort',()=>{
+  for(const locale of ['en','pt-BR','es']){
+    const messages=read(`locales/${locale}.json`),names=Object.keys(SKILLS).map(skill=>messages[`advancement.skill.${skill}`]);
+    assert.equal(names.length,18);assert.ok(names.every(name=>typeof name==='string'&&name),locale);assert.equal(new Set(names).size,18,locale);
   }
 });

@@ -94,7 +94,7 @@ class Table:
 
     def open(self, name):
         self.gm.evaluate('id=>window.gravewrightActors.open(id)', self.actors[name])
-        sheet = self.gm.locator('.actor-directory__sheet .gw5-sheet').filter(has=self.gm.locator('.gw5-monster')).last
+        sheet = self.gm.locator('.actor-directory__sheet .gw5-sheet.gw5-monster').last
         expect(sheet).to_be_visible(timeout=20000)
         return sheet
 
@@ -300,13 +300,10 @@ def spell(table, output):
     gm = table.gm
     sheet = table.open('Lich')
     capture(table, sheet, output / f'lich-{table.edition}.png')
-    row(sheet, 'Spellcasting').locator('[data-gw5-casting]').click()
-    casting = gm.locator('.gw5-activity-modal').last
-    expect(casting.locator('[data-gw5-monster-spell="Fireball"]')).to_be_visible(timeout=15000)
-    casting.screenshot(path=str(output / f'spells-{table.edition}.png'))
+    expect(row(sheet, 'Spellcasting')).to_have_count(0)  # Its spells are on the sheet; the text stays in edit mode.
     before = {name: table.hp(name) for name in ('Aria', 'Borin')}
     slots = [group.get('uses', {}).get('value') for group in table.action('Lich', 'Spellcasting')['data']['casting']['groups']]
-    casting.locator('[data-gw5-monster-spell="Fireball"]').click()
+    sheet.locator('[data-gw5-monster-spell="Fireball"]').click()
     window = gm.locator('.gw5-activity-modal').last
     expect(window.locator('.gw5-activity-batch')).to_be_visible(timeout=20000)
     settle(window)
@@ -333,7 +330,7 @@ def ghoul(table, output):
     gm = table.gm
     sheet = table.open('Ghoul')
     name = 'Claws' if table.edition == '2014' else 'Claw'
-    sheet.locator('.gw5-weapon-row').filter(has_text=name).get_by_role('button', name='Use', exact=True).click()
+    row(sheet, name).locator('[data-gw5-use-action]').click()
     window = gm.locator('.gw5-activity-modal').last
     window.get_by_role('button', name='Use', exact=True).click()
     settle(window)
@@ -373,7 +370,9 @@ def old_sheet(table):
     table.patch(name, "delete data.monsterActions;delete data.heads;data.attacks[0].data.damage='9d9';data.bars={bar_1:{value:7,max:172},bar_2:{value:0,max:0}};")
     sheet = table.open(name)
     notices = []
-    for _ in range(2):
+    for attempt in range(2):
+        if attempt:  # A sheet that already has actions keeps the button in edit mode.
+            sheet.locator('[data-gw5-edit-mode]').click()
         sheet.locator('[data-gw5-add-actions]').click()
         expect(sheet.locator('[data-gw5-monster-action="Multiattack"]')).to_be_visible(timeout=20000)
         table.gm.wait_for_timeout(700)
@@ -381,7 +380,10 @@ def old_sheet(table):
     data = table.sheet(name)
     assert data['attacks'][0]['data']['damage'] == '9d9' and data['bars']['bar_1']['value'] == 7 and data['heads'] == 5
     assert len({row['id'] for row in data['monsterActions']}) == len(data['monsterActions'])
+    sheet.locator('[data-gw5-edit-mode]').click()
+    sheet.locator('[data-gw5-heads] button').click()
     sheet.locator('[data-gw5-heads] input').fill('6')
+    sheet.locator('[data-gw5-heads] input').press('Enter')
     until(table.gm, 'async id=>(await window.gravewright.actors.sheet(id)).data.heads===6', arg=table.actors[name], timeout=15000)
     row(sheet, 'Multiattack').locator('[data-gw5-sequence]').click()
     window = table.gm.locator('.gw5-activity-modal').last

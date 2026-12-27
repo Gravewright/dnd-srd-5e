@@ -1,38 +1,30 @@
 import {matchesEdition} from './edition.js';
-import {ABILITIES,SKILLS,get,numeric,signed,damage,heal,stabilize,endConcentration,hitDicePools,skillAbility,conditionSet,tracksUses} from './rules.js';
-import {ITEM_LISTS,ACTION_KINDS,actionKind,entryTags,rowValues,quantityOf,armorSources,weaponSources,spellSources,skillSources,saveSources,initiativeSources,passiveSkill,carrying,spellRule,paragraphs,parseAmount,applyAmount,manualOrder,moveInOrder,favoriteKeys,toggleFavorite,preparedLimit} from './sheet-data.js';
-import {createLists} from './sheet-list.js';
+import {castingText,durationText} from './srd-text.js';
+import {ABILITIES,SKILLS,get,numeric,signed,hitDicePools,skillAbility,tracksUses} from './rules.js';
+import {ITEM_LISTS,ACTION_KINDS,actionKind,entryTags,rowValues,quantityOf,armorSources,weaponSources,spellSources,skillSources,saveSources,initiativeSources,passiveSkill,carrying,spellRule,paragraphs,applyAmount,manualOrder,moveInOrder,favoriteKeys,toggleFavorite,preparedLimit} from './sheet-data.js';
+import {createSheetParts,LABEL,ABBR,title} from './sheet-parts.js';
 import {canRemoveCharacterItem} from './character-policy.js';
 import {equippedItems,attunedItems} from './item-drop.js';
-import {CONDITION_IDS} from './automation-ui.js';
 import {canCreateCharacter} from './character-builder-ui.js';
-import {icon} from './icons.js';
 
-const LABEL={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
-const ABBR={str:'dnd5e.abbr.for',dex:'dnd5e.abbr.des',con:'dnd5e.abbr.con',int:'dnd5e.abbr.int',wis:'dnd5e.abbr.sab',cha:'dnd5e.abbr.car'};
 const COINS=[['pp','dnd5e.ui.pl'],['gp','dnd5e.ui.po'],['ep','dnd5e.ui.pe'],['sp','dnd5e.ui.pp'],['cp','dnd5e.ui.pc']];
 const TABS=[['main','sheet.main'],['spells','dnd5e.ui.magias'],['inventory','dnd5e.ui.inventario'],['features','features'],['effects','effects'],['bio','dnd5e.ui.biografia']];
 const KIND_LABEL={action:'action',bonus:'bonusAction',reaction:'reaction',other:'sheet.other'};
 const TAB_OF={'sheet.weapons':'inventory','sheet.inventory':'inventory','sheet.equipment':'inventory','sheet.spells':'spells','sheet.features':'features','sheet.effects':'effects'};
-const title=id=>id[0].toUpperCase()+id.slice(1);
 
 export const characterTab=path=>TAB_OF[path]||'main';
 
 /** The player sheet: banner, a line of numbers, tabs and one scrolling panel. Documents are written through the sheet's own save queue. */
 export function createCharacterSheet(env){
-  const {doc,t,api,context,root:shell,signal,storage,field,button,roll,changed}=env;
+  const {doc,t,api,context,root:shell,field,button,roll,changed}=env,parts=createSheetParts(env);
   const d=()=>env.draft(),can=()=>env.view().canEdit,edition=()=>env.edition();
-  const el=(tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
-  let tab='main',edit=false,saved={};
-  const prefs={get:()=>saved,set(group,key,value){saved={...saved,[group]:{...saved[group],[key]:value}};void storage.local.set('sheet-view',saved).catch(()=>{});}};
-  const lists=createLists({doc,t,signal,root:shell,locale:()=>api.i18n.locale,prefs});
-  const ready=storage.local.get('sheet-view').then(value=>{if(value&&typeof value==='object')saved=value;}).catch(()=>{});
+  const {el,lists,ready,damageType,conditionName,rangeText,plain,column,write,control,amount,number,toChat,toggleCell,pips,vital,hitPoints,stat}=parts;
+  let tab='main',edit=false;
   const available=(path)=>get(d(),`sheet.${path}`,[]).filter?.(item=>matchesEdition(item?.data,edition()))||[];
   const everything=()=>[...ITEM_LISTS,'effects'].flatMap(path=>available(path).map(entry=>({entry,path})));
   const find=id=>everything().find(row=>row.entry.id===id);
   const latest=(path,id)=>get(d(),`sheet.${path}`,[]).find(item=>item.id===id);
-  const damageType=type=>type?t('damageType'+title(type)):'';
-  const conditionName=id=>t('condition'+title(id));
+
 
   // ---- writes
   function update(path,id,change){
@@ -40,42 +32,8 @@ export function createCharacterSheet(env){
     const list=structuredClone(get(d(),`sheet.${path}`,[])),item=list.find(row=>row.id===id);if(!item)return;
     change(item);changed(`sheet.${path}`,list,{internal:true});env.render();
   }
-  const write=(path,value,options)=>{changed(path,value,options);env.render();};
   function equip(path,entry,value){for(const [key,list] of Object.entries(equippedItems(d(),`sheet.${path}`,entry.id,value)))changed(key,list,{internal:true});env.render();}
   function attune(path,entry,value){try{for(const [key,list] of Object.entries(attunedItems(d(),`sheet.${path}`,entry.id,value)))changed(key,list,{internal:true});env.render();}catch(cause){env.dropError(cause);}}
-  const act=(node,run)=>{node.type='button';node.onclick=async event=>{event.stopPropagation();await env.act(node,event,run);};return node;};
-  /** `local` controls only change what this window shows, so they answer without asking the server first. */
-  function control(cls,label,run,{text,glyph,disabled=false,key,pressed,local=false}={}){
-    const node=act(el('button',cls,text),run);if(local)node.onclick=event=>{event.stopPropagation();run(event);};if(glyph)node.append(icon(doc,glyph));
-    if(label){node.setAttribute('aria-label',label);if(glyph||!text)node.title=label;}
-    node.disabled=disabled;if(key)node.dataset.gw5Key=key;if(pressed!==undefined)node.setAttribute('aria-pressed',String(pressed));return node;
-  }
-  /** Click a number and type -7, +5 or 20. Enter applies, Escape leaves it as it was. */
-  function amount({label,text,current,apply,key,options,disabled=!can(),cls=''}){
-    const host=el('span',`gw5-amount ${cls}`),show=control('gw5-amount-value',`${label} · ${text}`,()=>open(),{text,disabled,key,local:true});host.append(show);
-    function open(){
-      if(host.dataset.open)return;host.dataset.open='true';const release=env.hold();let done=false,extra=null;
-      const input=el('input');input.type='text';input.inputMode='text';input.maxLength=8;input.value=String(current);input.setAttribute('aria-label',label);input.dataset.gw5Key=key;input.autocomplete='off';
-      const finish=accept=>{
-        if(done)return;const typed=accept?parseAmount(input.value):null;
-        if(accept&&!typed){input.setAttribute('aria-invalid','true');return;}
-        done=true;release();delete host.dataset.open;
-        if(typed&&!(typed.mode==='set'&&typed.value===numeric(current)))apply(typed,extra?.options?.());else{panel?.remove();host.replaceChildren(show);show.focus();}
-      };
-      let panel=null;
-      const refresh=()=>{
-        input.removeAttribute('aria-invalid');if(!options)return;const typed=parseAmount(input.value);
-        if(typed?.mode==='subtract'&&!panel){panel=el('div','gw5-amount-options');extra=options(panel);const confirm=el('button','gw5-button',t('apply'));confirm.type='button';confirm.onclick=()=>finish(true);panel.append(confirm);(host.closest('.gw5-hp')||host).append(panel);panel.addEventListener('keydown',keys);panel.addEventListener('focusout',leave);}
-        else if(typed?.mode!=='subtract'&&panel){panel.remove();panel=null;extra=null;}
-      };
-      const keys=event=>{if(event.key==='Enter'&&event.target.tagName!=='BUTTON'){event.preventDefault();event.stopPropagation();finish(true);}else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(false);}};
-      const leave=event=>{const next=event.relatedTarget;if(done||next&&(host.contains(next)||panel?.contains(next)))return;queueMicrotask(()=>{if(!done&&!host.contains(doc.activeElement)&&!panel?.contains(doc.activeElement))finish(!!parseAmount(input.value));});};
-      input.oninput=refresh;input.addEventListener('keydown',keys);input.addEventListener('focusout',leave);
-      host.replaceChildren(input);input.focus();input.select();
-    }
-    return host;
-  }
-  const number=(label,path,{text,max,key=path,cls,limit=1000000}={})=>{const value=numeric(get(d(),path,0));return amount({label,text:text??String(value),current:value,key,cls,apply:typed=>write(path,Math.trunc(applyAmount(value,typed,max??limit)))});};
 
   // ---- use, favorites, chat
   const usable=(path,item)=>path!=='effects'&&(path==='weapons'||path==='spells'||tracksUses(item)||item.type==='consumable'||!!item.data?.activities?.length||!!rowValues(d(),item,path).damage||(path==='features'||item.equipped===true)&&['action','bonus','reaction'].includes(actionKind(item,path,edition())));
@@ -85,10 +43,6 @@ export function createCharacterSheet(env){
   function moveEntry(id,before,ids){
     const order=manualOrder(everything().map(row=>row.entry),d().listOrder).map(entry=>entry.id),shown=moveInOrder(ids,id,before),slots=order.map((value,index)=>shown.includes(value)?index:-1).filter(index=>index>=0);
     slots.forEach((slot,index)=>{order[slot]=shown[index];});write('sheet.listOrder',order,{internal:true});
-  }
-  async function toChat(entry,path){
-    const text=[entry.name,...paragraphs(path==='spells'?spellRule(entry.data?.description):entry.data?.description||entry.data?.benefits)].join('\n');
-    await api.chat.send({text:text.length>1990?`${text.slice(0,1989)}…`:text});
   }
   function duplicate(path,entry){
     const copy=structuredClone(entry);copy.id=crypto.randomUUID();copy.equipped=false;copy.attuned=false;delete copy.advancementParentIds;
@@ -110,17 +64,13 @@ export function createCharacterSheet(env){
     const text=el('div','gw5-detail');text.append(...describe(entry,path));body.append(text,button(t('done'),async()=>{await env.flush();modal.close();}));
   }
   const setUses=(row,value)=>{row.data.uses.value=Math.max(0,Math.min(numeric(row.data.uses.max),value));row.data.usesSpent=Math.max(0,numeric(row.data.uses.max)-row.data.uses.value);};
-  const enable=(entry,value)=>update('effects',entry.id,row=>{row.enabled=value;if(value){if(row.data?.duration&&typeof row.data.duration==='object')delete row.data.duration.remaining;delete row.duration;}});
+  const enable=(entry,value)=>update('effects',entry.id,row=>parts.effectSwitch(row,value));
   const enumLabel=(type,path,value)=>{const visit=node=>node?.path===path?node:(node?.children||[]).map(visit).find(Boolean),choice=visit(env.itemLayouts[`items/${type}`]?.body)?.options?.find(option=>option.value===value);return choice?t(choice.labelKey||choice.label):String(value||'');};
-  const rangeText=value=>{
-    const text=String(value||'').trim();if(/^ft\.?$/i.test(text))return '';
-    return {touch:t('sheet.rangeTouch'),self:t('sheet.rangeSelf')}[text.toLowerCase()]||text.replace(/([\d,.]+(?:\s*\/\s*[\d,.]+)?)\s*(?:ft\.?|feet)(?![a-z])/gi,(_,feet)=>t('sheet.feet',{value:feet.replace(/\s/g,'')}));
-  };
 
   function describe(entry,path){
     const data=entry.data||{},facts=el('dl','gw5-facts'),fact=(label,value)=>{if(!value)return;const line=el('div');line.append(el('dt','',t(label)),el('dd','',value));facts.append(line);};
     if(path==='spells'){
-      fact('sheet.school',enumLabel('spell','sheet.school',data.school));fact('castingTime',data.casting_time);fact('range',rangeText(data.range));fact('duration',data.duration);
+      fact('sheet.school',enumLabel('spell','sheet.school',data.school));fact('castingTime',castingText(t,data));fact('range',rangeText(data.range));fact('duration',durationText(t,data.duration));
       const c=data.components||{};fact('dnd5e.ui.componentes',[c.v&&'V',c.s&&'S',c.m&&'M'].filter(Boolean).join(', ')+(data.materials?` (${data.materials})`:''));
     }else if(path==='weapons'||entry.type==='armor'){
       if(data.versatile)fact('sheet.twoHands',rowValues(d(),entry,'weapons').damage?.versatile);
@@ -141,7 +91,6 @@ export function createCharacterSheet(env){
     const ability=ABILITIES.includes(entry.data?.spell_ability)?entry.data.spell_ability:d().spell?.ability||'int';
     return lists.sources(node,()=>path==='weapons'?weaponSources(d(),entry):plain(spellSources(d(),hit.kind==='attack'?'spell.attack':'spell.dc',ability),hit.kind!=='attack'));
   }
-  const plain=(rows,first=true)=>rows.map((row,index)=>index===0&&first?{...row,first:true}:row);
   function damageCell(entry,path,values){
     if(!values.damage)return null;const {damage:hit}=values,word=hit.kind==='damage'?damageType(hit.type).toLocaleLowerCase(api.i18n.locale):t(hit.kind==='healing'?'sheet.healing':'sheet.temporaryShort');
     const node=control('gw5-roll',`${t(hit.kind==='damage'?'damage':hit.kind==='healing'?'rollHealing':'temporary')} · ${entry.name}`,()=>roll(hit.action,latest(path,entry.id)),{disabled:!can()});
@@ -152,7 +101,6 @@ export function createCharacterSheet(env){
     if(!values.uses)return null;const {uses}=values,quantity=uses.kind==='quantity';
     return amount({label:`${t(quantity?'quantity':'remainingUses')} · ${entry.name}`,text:quantity?`×${uses.value}`:`${uses.value}/${uses.max}`,current:uses.value,key:`uses-${entry.id}`,apply:typed=>update(path,entry.id,row=>{const value=Math.trunc(applyAmount(uses.value,typed,quantity?1000000:uses.max));if(quantity)row.quantity=value;else setUses(row,value);})});
   }
-  const toggleCell=(label,value,run,disabled,key)=>control('gw5-dot',label,run,{pressed:value,disabled,key});
   function slotOf(level){return get(d(),`slots.l${level}`,null);}
   function rowFor({entry,path},where){
     const data=entry.data||{},values=rowValues(d(),entry,path),key=`item:${entry.id}`,level=Math.trunc(numeric(data.level));
@@ -169,20 +117,19 @@ export function createCharacterSheet(env){
         can()&&{id:'favorite',label:t(isFavorite(key)?'sheet.unfavorite':'sheet.favorite'),run:()=>setFavorite(key)},
         {id:'edit',label:t('edit'),disabled:!can(),run:()=>editEntry(path,latest(path,entry.id))},
         path!=='effects'&&{id:'duplicate',label:t('sheet.duplicate'),disabled:!removable,run:()=>duplicate(path,latest(path,entry.id))},
-        {id:'chat',label:t('sheet.toChat'),run:()=>env.act(null,null,()=>toChat(entry,path))},
-        path==='effects'&&context.tokenId&&{id:'token',label:t('applyCondition'),disabled:!can()||context.role!=='gm',run:()=>env.act(null,null,async()=>{await env.flush();await api.tokens.addCondition({sceneId:context.sceneId,tokenIds:[context.tokenId],label:entry.name,description:data.description||'',kind:data.category==='buff'?'positive':'negative',visibility:'everyone'});})},
+        {id:'chat',label:t('sheet.toChat'),run:()=>env.act(null,null,()=>toChat(entry.name,paragraphs(path==='spells'?spellRule(entry.data?.description):entry.data?.description||entry.data?.benefits)))},
+        path==='effects'&&parts.placeEffect(entry,data),
         {id:'delete',label:t('sheet.delete'),disabled:!removable,run:()=>env.act(null,null,()=>env.removeEntry(`sheet.${path}`,entry.id))}]};
   }
   const ordered=paths=>manualOrder(paths.flatMap(path=>available(path).map(entry=>({...{entry,path},id:entry.id}))),d().listOrder);
 
   // ---- tabs
-  const column=(id,label,width,priority,always=false)=>({id,label:t(label),width,priority,always});
   const COLUMNS={
     main:()=>[column('hit','sheet.hitOrDC',66,4),column('damage','damage',112,3),column('range','range',70,1),column('uses','dnd5e.ui.usos',44,2)],
     spells:()=>[column('hit','sheet.hitOrDC',66,3),column('damage','damage',112,2),column('range','range',70,1),column('time','sheet.time',54,0),column('uses','dnd5e.ui.usos',44,4),column('prepared','sheet.preparedShort',40,5)],
     inventory:()=>[column('equipped','sheet.equippedShort',50,3),column('attuned','sheet.attunedShort',44,2),column('uses','dnd5e.ui.usos',44,1),column('quantity','quantityShort',44,4),column('weight','weight',60,0)],
     features:()=>[column('kind','action',92,1),column('uses','dnd5e.ui.usos',44,3),column('recovery','sheet.recovery',104,2)],
-    effects:()=>[column('save','sheet.repeatSave',84,3),column('duration','duration',104,1),column('enabled','enabled',46,4)],
+    effects:parts.effectColumns,
   };
   const FILTERS={
     main:()=>[['action',t('action')],['bonus',t('bonusAction')],['reaction',t('reaction')],['rest',t('sheet.filterRest')],['concentration',t('concentration')],['magical',t('sheet.filterMagical')]],
@@ -229,12 +176,6 @@ export function createCharacterSheet(env){
       if(row.path==='effects')view.cells.uses=t(view.off?'sheet.inactive':'enabled');return view;
     }).filter(Boolean);
   }
-  function pips(value,max,label,set,key){
-    const box=el('span','gw5-pips');box.setAttribute('role','group');box.setAttribute('aria-label',`${label} ${value} / ${max}`);
-    for(let index=0;index<Math.min(max,12);index++){const target=index<value?index:index+1;box.append(control('gw5-pip',`${label}: ${target} / ${max}`,()=>set(target),{pressed:index<value,disabled:!can(),key:`${key}-${index}`}));}
-    if(max>12)box.append(el('span','',`${value}/${max}`));return box;
-  }
-  const stat=(label,value,rows,run)=>{const box=el('span','gw5-fact',`${t(label)} `),node=run?control('gw5-roll',`${t(label)} ${value}`,run,{text:value,disabled:!can()}):el('b','',value);if(!run)node.tabIndex=rows?0:-1;box.append(rows?lists.sources(node,rows):node);return box;};
   function spells(){
     const facts=el('div','gw5-tab-facts'),known=available('spells'),levelled=known.filter(item=>numeric(item.data?.level)>0),prepared=levelled.filter(item=>item.prepared).length,limit=preparedLimit(d());
     facts.append(stat('sheet.saveDC',String(numeric(d().spell?.dc)),()=>plain(spellSources(d(),'spell.dc'))),stat('sheet.attack',signed(d().spell?.attack),()=>spellSources(d()),()=>roll('roll.spell_attack')),stat('sheet.prepared',limit===null?String(prepared):`${prepared}/${limit}`));
@@ -319,20 +260,9 @@ export function createCharacterSheet(env){
     if(!list.childElementCount)return null;box.append(el('h3','',t('sheet.traits')),list);return box;
   }
   function effects(){
-    const facts=el('div','gw5-tab-facts'),active=conditionSet(d()),own=new Set(d().conditions||[]);
-    const chips=el('span','gw5-chips');chips.setAttribute('role','group');chips.setAttribute('aria-label',t('sheet.conditions'));
-    for(const id of CONDITION_IDS)if(edit||active.has(id))chips.append(control('gw5-chip',conditionName(id),()=>{const next=new Set(own);if(next.has(id))next.delete(id);else next.add(id);write('sheet.conditions',[...next]);},{text:conditionName(id),pressed:active.has(id),disabled:!can()||active.has(id)&&!own.has(id),key:`condition-${id}`}));
-    if(chips.childElementCount)facts.append(chips);
-    facts.append(control('gw5-link',t('effectPresets.title'),env.openPresets,{text:t('effectPresets.title'),disabled:!can(),key:'presets'}));
+    const facts=el('div','gw5-tab-facts'),chips=parts.conditionChips(edit);facts.append(...(chips?[chips]:[]),parts.presets());
     return listTab('effects',()=>{
-      const rows=ordered(['effects']).map(row=>{
-        const {entry}=row,data=entry.data||{},on=entry.enabled!==false,view=rowFor(row,'effects'),duration=data.duration;
-        view.tags.add(on?'active':'inactive');view.off=!on;view.on=on;view.sub=[t({condition:'condition',buff:'positiveEffect',debuff:'negativeEffect',stance:'stance'}[data.category]||'effect'),data.escapeDC?t('monsterEscapeDC',{dc:data.escapeDC}):''].filter(Boolean).join(' · ');
-        view.cells={save:on&&data.repeatSave?control('gw5-roll',t('monsterRepeatSave',{dc:data.repeatSave.dc,ability:t('advancement.ability.'+data.repeatSave.ability)}),()=>env.repeatSave(entry),{text:`${t(ABBR[data.repeatSave.ability])} ${data.repeatSave.dc}`,disabled:!can()}):null,
-          duration:duration&&typeof duration==='object'?duration.type==='permanent'?t('permanent'):`${numeric(duration.remaining??entry.duration?.remaining??duration.value)} ${t({rounds:'rounds',minutes:'minutes',session:'session'}[duration.type]||'rounds')}`:String(duration||t('permanent')),
-          enabled:toggleCell(`${t('enabled')} · ${entry.name}`,on,()=>enable(entry,!on),!can()||context.role!=='gm',`enabled-${entry.id}`)};
-        if(on&&data.repeatSave)view.cells.save.dataset.gw5Repeat=data.conditionGroup;view.plain={save:view.cells.save?.textContent};view.use=null;return view;
-      });
+      const rows=ordered(['effects']).map(row=>parts.effectRow(rowFor(row,'effects'),row.entry,enable));
       return [{id:'active',title:t('activeEffects'),rows:rows.filter(row=>row.on)},{id:'inactive',title:t('inactiveEffects'),rows:rows.filter(row=>!row.on)}];
     },{facts});
   }
@@ -349,69 +279,26 @@ export function createCharacterSheet(env){
 
   // ---- banner, sidebar and abilities
   function header(){
-    const box=el('header','gw5-header'),view=env.view();
-    if(view.portraitUrl||view.tokenUrl){const image=el('img','gw5-portrait');image.src=view.portraitUrl||view.tokenUrl;image.alt='';image.style.objectPosition=env.portraitPosition();box.append(image);box.classList.add('gw5-header--portrait');}
-    if(edit){const name=field({type:'textField',path:'core.name',labelKey:'name'});name.classList.add('gw5-name');box.append(name);}else box.append(el('h2','',env.name()));
-    const line=el('p','gw5-identity-line');for(const part of [d().race,edit?'':d().background,edit?'':d().alignment,/\d/.test(String(d().class||''))?d().class:[d().class,`${t('level')} ${d().level}`].filter(Boolean).join(' · ')].filter(part=>String(part||'').trim()))line.append(el('span','',String(part)));
-    const actions=el('div','gw5-character-actions'),fresh=canCreateCharacter(d());
-    const inspiration=control('gw5-head-button',t(edition()==='2024'?'heroicInspiration':'inspiration'),()=>write('sheet.inspiration',!d().inspiration),{glyph:'star',disabled:!can(),pressed:!!d().inspiration,key:'inspiration'});inspiration.dataset.gw5Inspiration='';actions.append(inspiration);
-    if(fresh){const create=control('gw5-head-button gw5-head-text',t('character.new'),()=>env.build('create'),{text:t('character.new'),disabled:!can(),key:'create'});create.dataset.gw5CharacterAction='create';actions.append(create);}
-    else{const level=control('gw5-head-button',t('character.levelUp'),()=>env.build('level'),{glyph:'up',disabled:!can()||numeric(d().level)>=20,key:'level'});level.dataset.gw5CharacterAction='level';actions.append(level);}
-    const mode=control('gw5-head-button',t('sheet.editMode'),()=>{edit=!edit;if(!shownTabs().some(([id])=>id===tab))tab='main';env.render();},{glyph:'pencil',disabled:!can(),pressed:edit,key:'mode',local:true});mode.dataset.gw5EditMode='';actions.append(mode);
-    if(edit)for(const [key,label,run] of [['token','tokenOptions',env.openToken],['rules','sheet.adjustments',env.openRules]]){const node=control('gw5-head-button gw5-head-text',t(label),run,{text:t(label),key:`config-${key}`});node.dataset.gw5Options=key;actions.append(node);}
-    box.append(line,actions,env.saveStatus());return box;
-  }
-  function vital(label,value,{rows,run,data}={}){
-    const box=el('span','gw5-vital'),node=run?control('gw5-roll',`${t(label)} ${value}`,run,{text:value,disabled:!can()}):el('b','',value);if(rows){if(!run)node.tabIndex=0;lists.sources(node,rows);}if(data)node.dataset.gw5Vital=box.dataset.cell=data;
-    box.append(el('small','',t(label==='sheet.armor'?'sheet.armorShort':label)),node);box.title='';box.setAttribute('aria-label',`${t(label)} ${value}`);return box;
-  }
-  function hitPoints(){
-    const bar=d().bars?.bar_1||{},value=numeric(bar.value),max=numeric(bar.max),box=el('span','gw5-vital gw5-hp'),row=el('span','gw5-vital-line'),meter=el('span','gw5-hp-bar');meter.style.setProperty('--gw5-hp',`${max?Math.min(100,value/max*100):0}%`);if(max&&value<=max/4)meter.classList.add('gw5-low');
-    const shown=amount({label:t('dnd5e.ui.pontos.de.vida'),text:`${value} / ${max}`,current:value,key:'hp',options:env.damageControls,apply:(typed,options)=>{
-      if(typed.mode==='set')write('sheet.hp.value',Math.min(max,typed.value));else env.mutate(data=>typed.mode==='add'?heal(data,typed.value):damage(data,typed.value,options||{edition:edition()}));}});
-    shown.dataset.gw5Hp='';meter.append(shown);const temp=numeric(d().bars?.bar_2?.value);
-    const temporary=amount({label:t('dnd5e.ui.pv.temporarios'),text:`+${temp}`,current:temp,key:'temp',cls:'gw5-temp',apply:typed=>write('sheet.hp.temp',Math.trunc(applyAmount(temp,typed)))});temporary.title=t('dnd5e.ui.pv.temporarios');
-    row.append(meter,temporary);box.append(el('small','',t('dnd5e.ui.pontos.de.vida')),row);return box;
-  }
-  function status(){
-    const rows=[],line=(label,...nodes)=>{const box=el('div','gw5-side-line');box.append(el('span','',label),...nodes);rows.push(box);return box;},death=d().death||{};
-    if(!numeric(d().bars?.bar_1?.value)&&d().deathSavesEnabled!==false){
-      if(death.dead||death.stable)line(t(death.dead?'deathDead':'deathStable'));
-      else for(const [key,label,cls] of [['success','sheet.successes',''],['fail','sheet.failures','gw5-bad']])line(t(label),pips(numeric(death[key]),3,t(label),value=>write(`sheet.death.${key}`,value),`death-${key}`)).classList.add(...(cls?[cls]:['gw5-good']));
-      if(!death.dead){const box=el('div','gw5-side-actions');if(!death.stable)box.append(control('gw5-link',t('deathSave'),()=>roll('roll.death_save'),{text:t('sheet.deathSave'),disabled:!can(),key:'death-save'}),control('gw5-link',t('stabilize'),()=>env.mutate(data=>stabilize(data)),{text:t('stabilize'),disabled:!can(),key:'stabilize'}));if(box.childElementCount)rows.push(box);}
-    }
-    const focus=d().concentration;if(focus?.active){
-      const name=everything().find(row=>row.entry.id===focus.sourceId)?.entry.name||t('concentration'),end=control('gw5-side-end',t('endConcentration'),()=>env.mutate(data=>endConcentration(data)),{text:'×',disabled:!can(),key:'end-concentration'});end.title=t('endConcentration');
-      const box=line(t('concentration'),el('b','',name),end);box.classList.add('gw5-concentration');
-      if(focus.pendingDC){const wrap=el('div','gw5-side-actions');wrap.append(control('gw5-link',`${t('concentrationCheck')} · ${focus.pendingDC}`,()=>roll('roll.save.con',null,'con',{concentration:true}),{text:t('sheet.concentrationSave',{dc:focus.pendingDC}),disabled:!can(),key:'concentration'}));rows.push(wrap);}
-    }
-    if(numeric(d().exhaustion)>0)line(t('exhaustion'),number(t('exhaustion'),'sheet.exhaustion',{max:6}));
-    return rows;
+    const level=/\d/.test(String(d().class||''))?d().class:[d().class,`${t('level')} ${d().level}`].filter(Boolean).join(' · '),fresh=canCreateCharacter(d());
+    return parts.banner({title:env.name(),name:edit,parts:[d().race,edit?'':d().background,edit?'':d().alignment,level],actions:[
+      parts.headButton(t(edition()==='2024'?'heroicInspiration':'inspiration'),()=>write('sheet.inspiration',!d().inspiration),{glyph:'star',disabled:!can(),pressed:!!d().inspiration,key:'inspiration',data:{gw5Inspiration:''}}),
+      fresh?parts.headButton(t('character.new'),()=>env.build('create'),{disabled:!can(),key:'create',data:{gw5CharacterAction:'create'}})
+        :parts.headButton(t('character.levelUp'),()=>env.build('level'),{glyph:'up',disabled:!can()||numeric(d().level)>=20,key:'level',data:{gw5CharacterAction:'level'}}),
+      parts.headButton(t('sheet.editMode'),()=>{edit=!edit;if(!shownTabs().some(([id])=>id===tab))tab='main';env.render();},{glyph:'pencil',disabled:!can(),pressed:edit,key:'mode',local:true,data:{gw5EditMode:''}}),
+      edit&&parts.headButton(t('tokenOptions'),env.openToken,{key:'config-token',data:{gw5Options:'token'}}),edit&&parts.headButton(t('sheet.adjustments'),env.openRules,{key:'config-rules',data:{gw5Options:'rules'}})]});
   }
   function vitals(){
     const box=el('section','gw5-vitals'),walk=numeric(d().effectiveMovement?.walk),pools=hitDicePools(d());box.setAttribute('aria-label',t('sheet.summary'));
     const dice=el('span','gw5-vital gw5-hit-dice'),line=el('span','gw5-vital-line');dice.append(el('small','',t('hitDice')),line);
     if(pools.length)line.append(control('gw5-amount-value',t('configureHitDice'),env.hitDice,{text:pools.map(pool=>`${pool.value}/${pool.max} ${pool.die}`).join(' · '),disabled:!can(),key:'hit-dice'}));
-    for(const kind of ['short','long']){const rest=control('gw5-rest-button',t(kind==='short'?'shortRest':'longRest'),()=>env.rest(kind),{glyph:kind==='short'?'sun':'moon',disabled:!can(),key:`rest-${kind}`});rest.dataset.gw5Rest=kind;line.append(rest);}
+    line.append(...['short','long'].map(kind=>parts.restButton(kind,'gw5-rest-button')));
     box.append(vital('sheet.armor',String(numeric(d().effective_ac)),{rows:()=>plain(armorSources(d())),data:'ac'}),hitPoints(),vital('sheet.initiative',signed(d().initBonus),{rows:()=>initiativeSources(d()),run:()=>roll('roll.initiative'),data:'initiative'}),
       vital('sheet.speed',t('sheet.feet',{value:walk}),{data:'speed'}),dice,vital('sheet.proficiency',signed(d().prof),{data:'proficiency'}));
     return box;
   }
-  function abilities(){
-    const box=el('section','gw5-abilities');box.setAttribute('aria-label',t('dnd5e.ui.atributos'));
-    for(const ability of ABILITIES){
-      const card=el('div','gw5-ability-card'),name=t(LABEL[ability]),check=signed(get(d(),`abilities.${ability}.checkBonus`,0)),save=signed(get(d(),`saves.${ability}.bonus`,0));
-      const rollCheck=control('gw5-ability-check',`${name} ${check}`,()=>roll(`roll.check.${ability}`,null,ability),{text:check,disabled:!can(),key:`check-${ability}`}),rollSave=control('gw5-ability-save',`${t('dnd5e.ui.salvaguarda')} · ${name} ${save}`,()=>roll(`roll.save.${ability}`,null,ability),{disabled:!can(),key:`save-${ability}`});
-      rollSave.append(icon(doc,'shield'),doc.createTextNode(save));rollSave.removeAttribute('title');if(get(d(),`saves.${ability}.prof`,false))rollSave.classList.add('gw5-proficient');lists.sources(rollSave,()=>saveSources(d(),ability));
-      const key=`save:${ability}`;rollSave.oncontextmenu=event=>{event.preventDefault();if(can())lists.menu([{id:'favorite',label:t(isFavorite(key)?'sheet.unfavorite':'sheet.favorite'),run:()=>setFavorite(key)}],rollSave);};
-      if(can())lists.draggable(rollSave,{kind:'save',key});
-      const label=el('small');label.append(el('span','',name),el('abbr','',t(ABBR[ability])));card.append(label,rollCheck,el('i','',String(get(d(),`abilities.${ability}.effectiveScore`,10))),rollSave);box.append(card);
-    }
-    return box;
-  }
   /** The opening tab: skills and traits beside the favorites and everything a turn uses. */
   function core(){
-    const box=el('div','gw5-core'),aside=el('div','gw5-core-side'),own=traits(),list=actions(),now=status();aside.append(skills(),...(own?[own]:[]));
+    const box=el('div','gw5-core'),aside=el('div','gw5-core-side'),own=traits(),list=actions(),now=parts.status(id=>find(id)?.entry.name);aside.append(skills(),...(own?[own]:[]));
     if(now.length){const strip=el('div','gw5-status');strip.append(...now);list.prepend(strip);}list.classList.add('gw5-core-list');
     box.append(aside,list);return box;
   }
@@ -422,20 +309,14 @@ export function createCharacterSheet(env){
     return nav;
   }
 
-  // ---- drawing keeps the reader's place: scroll, focus and half-typed search
-  const scroller=()=>['.gw5-content','.gw5-frame','.gw5-tabs'].map(selector=>shell.querySelector(selector));
+  const favorite=key=>({id:'favorite',label:t(isFavorite(key)?'sheet.unfavorite':'sheet.favorite'),run:()=>setFavorite(key)});
   function render(notice){
-    lists.closeMenu(false);lists.hideTip();if(!shownTabs().some(([id])=>id===tab))tab='main';
-    const prior=scroller().map(node=>node?[node.scrollTop,node.scrollLeft]:null),focused=shell.contains(doc.activeElement)?doc.activeElement:null,row=focused?.closest('[data-gw5-row]')?.dataset.gw5Row,key=focused?.dataset.gw5Key,label=focused?.getAttribute('aria-label'),selection=focused?.tagName==='INPUT'&&['search','text'].includes(focused.type)?[focused.selectionStart,focused.selectionEnd]:null;
-    shell.classList.add('gw5-character');shell.classList.toggle('gw5-editing',edit);
-    const frame=el('main','gw5-frame'),panel=el('div','gw5-content');panel.dataset.gw5Panel=tab;panel.tabIndex=-1;
-    frame.append(vitals(),abilities(),navigation(),panel);shell.replaceChildren(header(),notice,frame);panel.append(PANELS[tab]());lists.fit();lists.watch(panel);
-    scroller().forEach((node,index)=>{if(node&&prior[index])[node.scrollTop,node.scrollLeft]=prior[index];});
-    if(focused&&!focused.isConnected){
-      const scope=row?[...shell.querySelectorAll('[data-gw5-row]')].find(node=>node.dataset.gw5Row===row):shell;
-      const next=key?shell.querySelector(`[data-gw5-key="${CSS.escape(key)}"]`):label?[...scope?.querySelectorAll('button,input,select,textarea')||[]].find(node=>node.getAttribute('aria-label')===label):null;
-      const target=next&&!next.disabled?next:scope?.querySelector?.('.gw5-line-name');target?.focus({preventScroll:true});if(selection&&target===next&&next?.setSelectionRange)try{next.setSelectionRange(...selection);}catch{/* Inputs without a text selection keep the focus only. */}
-    }
+    if(!shownTabs().some(([id])=>id===tab))tab='main';
+    parts.redraw(()=>{
+      shell.classList.add('gw5-board','gw5-character');shell.classList.toggle('gw5-editing',edit);
+      const frame=el('main','gw5-frame'),panel=el('div','gw5-content');panel.dataset.gw5Panel=tab;panel.tabIndex=-1;
+      frame.append(vitals(),parts.abilities({favorite}),navigation(),panel);shell.replaceChildren(header(),notice,frame);panel.append(PANELS[tab]());lists.fit();lists.watch(panel);
+    });
   }
   return {render,ready,get tab(){return tab;},set tab(value){tab=value;},reveal:path=>lists.reveal(characterTab(path))};
 }

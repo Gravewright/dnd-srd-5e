@@ -21,7 +21,7 @@ export default {
     host=context;
     const {schemas,layouts,locales,actions}=await context.assets.json('system.json');
     if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
-    context.i18n.register(locales);context.styles.use('styles.css');context.styles.use('monster.css');context.styles.use('character.css');context.styles.use('tracker.css');
+    context.i18n.register(locales);context.styles.use('styles.css');context.styles.use('board.css');context.styles.use('tracker.css');
     system={schemas,layouts,actions,listeners:new Set(),chatRolls:createChatRolls(),t:(key,args)=>context.i18n.t(key,args)};
     system.activityUI=createActivityUI(context,system,openModal);
     system.monsterActions=createMonsterActions(context,system,system.activityUI);

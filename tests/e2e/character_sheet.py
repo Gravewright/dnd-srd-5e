@@ -24,7 +24,7 @@ LANGUAGES = ('en', 'pt-BR', 'es')
 PHONE = {'width': 390, 'height': 844}
 # Text that is cut, hidden behind an ellipsis or smaller than 12px.
 UNREADABLE = '''root=>[...root.querySelectorAll('*')].filter(node=>{
-  if(!node.offsetParent||node.closest('svg')||!node.textContent.trim()||node.matches('select,option,input,textarea'))return false;
+  if(!node.offsetParent||node.closest('svg,.gw5-sr')||!node.textContent.trim()||node.matches('select,option,input,textarea'))return false;
   const own=[...node.childNodes].some(child=>child.nodeType===3&&child.textContent.trim());if(!own)return false;
   const style=getComputedStyle(node),box=node.getBoundingClientRect(),frame=root.getBoundingClientRect();
   if(parseFloat(style.fontSize)<12&&parseFloat(style.fontSize)>0)return true;
@@ -189,7 +189,7 @@ def goblin_turn(table, seat, goblin):
     """The GM attacks the fighter, whose open sheet follows."""
     gm, before = table.gm, table.hp(seat.name)
     sheet = table.open(goblin)
-    sheet.locator('.gw5-weapon-row').first.get_by_role('button', name='Use', exact=True).click()
+    sheet.locator('[data-gw5-use-action]').first.click()
     window = gm.locator('.gw5-activity-modal').last
     window.get_by_role('button', name='Use', exact=True).click()
     settle(window)
@@ -296,9 +296,7 @@ def scenario(browser, seed, edition, output):
             borin.leave()
             borin.expect_hp(min(60, before + healed))
             assert next(row for row in table.sheet('Borin')['inventory'] if row['name'] == 'Potion of Healing')['quantity'] == 2
-            borin.press('.gw5-chevron', borin.line('Potion of Healing'))  # A narrow row keeps the count in its detail.
-            expect(borin.line('Potion of Healing')).to_contain_text('×2')
-            borin.press('.gw5-chevron', borin.line('Potion of Healing'))
+            expect(borin.line('Potion of Healing')).to_contain_text('×2')  # A narrow row keeps the count under the name.
         else:
             borin.type_hp('0')
             borin.expect_hp(0)
