@@ -3,12 +3,15 @@
 
 The stored stat block is the only source. Wording that is not recognized raises
 an error or stays as text; no value is completed from outside the block.
-Run without arguments to rewrite the compendiums, or with --check to compare.
+Run without arguments to rewrite the compendiums, with --check to compare, or
+with --report FILE to list the wording that stayed as text.
 """
 import json
 import re
 import sys
 from pathlib import Path
+
+import monster_actions
 
 ROOT = Path(__file__).resolve().parents[1]
 DAMAGE = ('acid bludgeoning cold fire force lightning necrotic piercing poison '
@@ -202,6 +205,87 @@ def count(prefix, current, match):
     return result
 
 
+NAMED = {'periodic': 'monsterPeriodicDamage', 'healing': 'monsterHealing', 'swallowed': 'monsterSwallowed'}
+SHOWN = re.compile(r'\s*\((?:Recharge [^)]*|\d+/(?:Day|Turn)[^)]*|Costs? \d+ Actions?)\)', re.I)
+
+
+def activity(row, index, name, body, attack=False):
+    """One stored activity. Its mechanics keep the shape the reader produced."""
+    label = row.pop('name', None)
+    result = {'id': 'default' if not index else label or f'activity-{index + 1}', 'label': name,
+              'kind': 'weapon' if attack else 'feature'}
+    if label:
+        result['labelKey'] = NAMED[label]
+    if not attack and not label and re.search(r'\b(?:each|any|every) (?:\w+ ){0,2}(?:creature|enemy|humanoid|target)\b|\bcreatures (?:of|in|within|that)\b', body, re.I):
+        result['area'] = True
+    return {**result, **row}
+
+
+def references(value, rows, own):
+    """Point every step at the stored entry it names."""
+    if isinstance(value, dict):
+        if isinstance(value.get('action'), str):
+            found = [row for row in rows if monster_actions.plain(row['printed']) == value['action'] and row['id'] != own]
+            assert found, value
+            value.update(ref=found[0]['id'])
+        for child in value.values():
+            references(child, rows, own)
+    elif isinstance(value, list):
+        for child in value:
+            references(child, rows, own)
+
+
+def actions(entry, spells):
+    """Write the attacks and actions of one stat block. Returns what stayed as text."""
+    data, edition = entry['data'], entry['data']['rulesEdition']
+    found = monster_actions.read(entry['id'], entry['name'], data, spells)
+    stored = {monster_actions.plain(attack['name']): attack for attack in data['attacks']}
+    limits = ('rechargeRoll', 'rechargeGroup', 'uses', 'recharge', 'legendaryCost', 'oncePerRound', 'oncePerTurn')
+    attacks, rows, listed = [], [], []
+    for row in found['attacks']:
+        attack = stored.pop(monster_actions.plain(row['name']), None) or {
+            'id': str(monster_actions.identity(entry['id'], {'group': 'attack', 'name': row['name']})),
+            'name': SHOWN.sub('', row['name']), 'type': 'weapon', 'quantity': 1, 'equipped': True,
+            'data': {'rulesEdition': edition, 'attack_ability': 'none', 'proficient': False, 'damage_bonus': 0}}
+        first = (row['activity'].get('parts') or [{'formula': '', 'type': ''}])[0]
+        attack['data'].update(
+            description=row['text'], attack_type=row['mode'], attack_bonus=row['bonus'], damage=first['formula'],
+            damage_type=first['type'] if first['type'] in DAMAGE else '', range=row['range'],
+            activities=[activity(row['activity'], 0, SHOWN.sub('', attack['name']), row['text'], attack=True),
+                        *([activity({'parts': row['periodic'], 'name': 'periodic'}, 1, SHOWN.sub('', attack['name']), row['text'])]
+                          if row['periodic'] else [])],
+            **row['limits'], **{key: row[key] for key in ('excludes', 'only') if key in row})
+        if row['kind'] == 'spell' or re.search(r'weapon attacks are magical', flat(data['description'])):
+            attack['data']['magical'] = True
+        attacks.append(attack)
+        listed.append({'id': attack['id'], 'printed': row['name']})
+    assert not stored, (entry['name'], list(stored))
+    order = {'action': 0, 'bonus': 1, 'reaction': 2, 'trait': 3, 'legendary': 4}
+    for row in found['actions']:
+        rows.append({'id': str(row['id']), 'name': SHOWN.sub('', row['name']), 'type': 'feature', 'data': {
+            'rulesEdition': edition, 'group': row['group'], 'description': row['text'],
+            **{key: row[key] for key in limits if key in row},
+            **({'activities': [activity(value, index, SHOWN.sub('', row['name']), row['text'])
+                               for index, value in enumerate(row['activities'])]} if 'activities' in row else {}),
+            **{key: row[key] for key in ('sequence', 'casting', 'excludes', 'only') if key in row}}})
+        listed.append({'id': str(row['id']), 'printed': row['name'], 'order': order[row['group']]})
+    listed.sort(key=lambda row: row.get('order', -1))
+    for row in rows:
+        references(row['data'].get('sequence'), listed, row['id'])
+    data['attacks'], data['monsterActions'] = attacks, rows
+    heads = re.search(r'has (\w+) heads', flat(data['traits']))
+    if any('"heads"' in json.dumps(row['data'].get('sequence')) for row in rows):
+        data['heads'] = {'five': 5}[heads[1]]
+    return found['text']
+
+
+def spell_names(edition):
+    """Spells of the same edition, by the name monsters print."""
+    document = json.loads((ROOT / f'compendiums/{edition}.json').read_text(encoding='utf-8'))
+    return monster_actions.Spells({entry['name'].lower().replace('’', "'"): (entry['name'], entry['id'], entry['data'].get('level', 0))
+                                   for pack in document['packs'] for entry in pack['entries'] if entry.get('type') == 'spell'})
+
+
 def convert(entry):
     data = entry['data']
     if data['rulesEdition'] == '2014':
@@ -211,26 +295,27 @@ def convert(entry):
     data.update(creature(data))
     data.update(defenses(data))
     data.update(legendary(data))
-    if re.search(r'weapon attacks are magical', flat(data['description'])):
-        for attack in data['attacks']:
-            attack['data']['magical'] = True
 
 
 def main():
-    check = '--check' in sys.argv[1:]
+    arguments = sys.argv[1:]
+    check, report = '--check' in arguments, {}
     stale = []
     for edition in ('2014', '2024'):
-        path = ROOT / f'compendiums/monsters-{edition}.json'
+        path, spells = ROOT / f'compendiums/monsters-{edition}.json', spell_names(edition)
         before = path.read_text(encoding='utf-8')
         document = json.loads(before)
         for pack in document['packs']:
             for entry in pack['entries']:
                 convert(entry)
+                report.setdefault(edition, {})[entry['name']] = actions(entry, spells)
         after = json.dumps(document, ensure_ascii=False, separators=(',', ':')) + '\n'
         if after != before:
             stale.append(path.name)
             if not check:
                 path.write_text(after, encoding='utf-8')
+    if '--report' in arguments:
+        Path(arguments[arguments.index('--report') + 1]).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
     if check and stale:
         raise SystemExit('Outdated: ' + ', '.join(stale))
     print('Updated: ' + ', '.join(stale) if stale else 'Up to date')

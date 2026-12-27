@@ -20,7 +20,8 @@ for(const [edition,count] of [['2014',317],['2024',330]]){
     const bonuses=weaponBonuses(derived,attack);
     assert.equal(bonuses.attackBonus,attack.data.attack_bonus,entry.name);
     assert.equal(bonuses.damageBonus,0,entry.name);
-    assert.match(attack.data.damage,/^\d+d\d+(?:[+-]\d+)?$/);
+    // Swarm bites and webs print a flat number or no damage at all.
+    assert.match(attack.data.damage,/^(?:\d+d\d+(?:[+-]\d+)?|\d+)?$/);
    }
   }
  });

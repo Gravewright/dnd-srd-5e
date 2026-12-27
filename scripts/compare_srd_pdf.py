@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare every stored monster text with the official SRD PDFs.
+"""Compare every stored monster text and action with the official SRD PDFs.
 
 Needs pypdfium2 and the two PDFs, which are never part of the package:
     python scripts/compare_srd_pdf.py SRD_CC_v5.1.pdf SRD_CC_v5.2.1.pdf
@@ -32,6 +32,8 @@ def stored_texts(data):
             text = re.split(r'(?:^|\n)Challenge [^\n]*\n?', text, maxsplit=1)[-1]
         if text.strip():
             yield key, letters(text)
+    for action in [*data['attacks'], *data['monsterActions']]:
+        yield action['name'], letters(action['data']['description'])
 
 
 def main(paths):

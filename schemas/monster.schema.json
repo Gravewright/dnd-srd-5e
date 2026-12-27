@@ -1273,6 +1273,17 @@
     "in_lair": {
       "type": "boolean",
       "default": false
+    },
+    "monsterActions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "default": []
+    },
+    "heads": {
+      "type": "number",
+      "default": 0
     }
   }
 }
