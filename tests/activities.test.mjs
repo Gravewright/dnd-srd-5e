@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {deriveActivities,activityFormula,consumeActivity} from '../activities.js';
 
 const hero={prof:2,level:5,abilities:{str:{score:16,mod:3}},spell:{mod:3},saves:{dex:{mod:4}}};
@@ -39,4 +40,19 @@ test('costs use existing innate, normal slot and quantity rules',()=>{
   consumeActivity(data,item,activity,{slotLevel:1});assert.equal(data.slots.l1.value,1);
   const potion={quantity:2,data:{activities:[{label:'Drink',kind:'healing',damageFormula:'1d4',cost:{kind:'quantity'}}]}};
   consumeActivity({},potion,deriveActivities(potion)[0]);assert.equal(potion.quantity,1);
+});
+test('healing potions, Periapt of Health and Second Wind roll the amount their own SRD text gives',()=>{
+  const rows=['2014','2024'].flatMap(edition=>JSON.parse(readFileSync(new URL(`../compendiums/${edition}.json`,import.meta.url),'utf8')).packs.flatMap(pack=>pack.entries));
+  const healing=rows.filter(row=>['consumable','equipment'].includes(row.type)&&row.data.healingFormula);
+  assert.equal(healing.length,7);
+  for(const row of healing)assert.ok(row.data.description.replace(/\s+/g,' ').includes(`${row.data.healingFormula} Hit Points`),row.name);
+  const winds=rows.filter(row=>row.name==='Second Wind');assert.equal(winds.length,2);
+  const fighter={level:7,prof:3,abilities:{},advancementLedger:{parents:{a:{type:'class',classLevel:5,item:{data:{identifier:'fighter'}}}}}};
+  for(const row of winds){
+    assert.match(row.data.description,/1d10 (?:\+|plus) your fighter level/i);
+    const activity=deriveActivities(row,{collection:'features'})[0],d={...fighter,rulesEdition:row.data.rulesEdition};
+    assert.equal(activity.damageKind,'healing');
+    assert.equal(activityFormula(activity,'damage',d,row),'max(0, 1d10 + 5)');
+    assert.equal(activityFormula(activity,'damage',{...d,advancementLedger:{}},row),'max(0, 1d10 + 7)');
+  }
 });

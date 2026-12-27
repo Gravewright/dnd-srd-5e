@@ -628,6 +628,7 @@ export function spellFormula(d,item,{slotLevel,critical=false}={}) {
   if(slotLevel!==undefined&&(!Number.isInteger(slotLevel)||slotLevel<integer(data.level)||slotLevel>9))throw new RuleError('spell_unknown_level');
   const terms=profilePart(profile.base);
   if(profile.base?.spellModifier)terms.push(String(ABILITIES.includes(data.spell_ability)?get(d,`abilities.${data.spell_ability}.mod`,0):numeric(d.spell?.mod)));
+  if(typeof profile.base?.classLevel==='string')terms.push(String(evaluateNumericProfile({type:'classLevel',classId:profile.base.classLevel},d)??numeric(d.level,1)));
   const scaling=profile.scaling;
   if(scaling&&!profile.scalingManual) {
     let steps=0;if(scaling.mode==='cantrip')steps=(scaling.thresholds||[5,11,17]).filter(level=>numeric(d.level)>=level).length;
