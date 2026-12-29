@@ -36,3 +36,28 @@ test('a higher slot widens the area, and the distance starts at the edge of the 
   assert.equal(originDistance(ball,box(10,10),scale),50);
   assert.equal(rangeFeet('150 feet'),150);assert.equal(rangeFeet('1 mile'),5280);assert.equal(rangeFeet('Self (60-foot cone)'),null);
 });
+
+test('on hexagons an area covers creatures by the centres of their hexagons',()=>{
+  const root=Math.sqrt(3),rowOf=index=>1/root+index*root/2-0.5;
+  for(const [gridType,turned]of[['hex-vertical',false],['hex-horizontal',true]]){
+    const hex=mapScale({gridSize:50,gridType,gridOffsetX:7,gridOffsetY:3}),at=(column,row,cells=1)=>{
+      const along=column+row/2,down=rowOf(row);return tokenBox({gridX:turned?down:along,gridY:turned?along:down,cells},hex);};
+    assert.equal(hex.grid,gridType);
+    const middle=at(4,4),centre={x:middle.x,y:middle.y};
+    assert.equal(middle.centres.length,1);assert.ok(Math.hypot(middle.centres[0].x-middle.x,middle.centres[0].y-middle.y)<1e-6);
+    // The six neighbours are one cell away in every direction.
+    const near=[[5,4],[3,4],[4,5],[4,3],[5,3],[3,5]].map(([column,row])=>at(column,row));
+    for(const box of near)assert.ok(Math.abs(Math.hypot(box.x-middle.x,box.y-middle.y)-50)<1e-6);
+    const ball=areaMarker({shape:'sphere',size:5},{aim:{x:centre.x+3,y:centre.y-2},scale:hex});
+    assert.ok(Math.hypot(ball.origin.x-centre.x,ball.origin.y-centre.y)<1e-6,'The nearest hexagon centre is a point of origin.');
+    assert.deepEqual(held(ball,middle,...near,at(6,4)),[true,true,true,true,true,true,true,false]);
+    const corner=areaMarker({shape:'sphere',size:5},{aim:turned?{x:centre.x+29,y:centre.y+1}:{x:centre.x+1,y:centre.y+29},scale:hex});
+    assert.ok(Math.abs(Math.hypot(corner.origin.x-centre.x,corner.origin.y-centre.y)-50/root)<1e-6,'So is the nearest corner.');
+    assert.equal([middle,...near].filter(box=>insideArea(corner,box)).length,3);
+    assert.equal(Math.round(originDistance(areaMarker({shape:'sphere',size:5},{aim:{x:at(7,4).x,y:at(7,4).y},scale:hex}),middle,hex)*10)/10,12.5);
+    const aura=areaMarker({shape:'emanation',size:5,self:true},{caster:middle,scale:hex});
+    assert.deepEqual(held(aura,...near),near.map(()=>true));
+    const cube=areaMarker({shape:'cube',size:10},{aim:centre,scale:hex});assert.deepEqual([Math.round(cube.origin.x-centre.x),Math.round(cube.origin.y-centre.y)],[-50,-50]);
+  }
+  assert.equal(mapScale({gridSize:50,gridType:'toString'}).grid,'square');
+});

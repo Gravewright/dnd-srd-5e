@@ -100,7 +100,8 @@ export function createMonsterSheet(env){
   }
 
   // ---- spells: one line per level, every name casts
-  const castings=()=>owned('monsterActions').filter(item=>/^(?:Innate |Shared )?Spellcasting/.test(item.name)&&item.data.casting?.groups?.length);
+  // The author names the action, so what it lists tells a spell list from an action that casts one spell.
+  const castings=()=>owned('monsterActions').filter(item=>item.data.casting?.groups?.some(group=>group.spells?.length&&(group.kind!=='free'||/^(?:Innate |Shared )?Spellcasting/.test(item.name))));
   function groupName(group){
     if(group.kind==='slots')return `${t('sheet.circle')} ${group.level}`;
     if(group.kind==='day')return t('monsterPerDay');

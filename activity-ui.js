@@ -8,7 +8,8 @@ const el=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.clas
 const unavailable=error=>['permission_denied','forbidden','not_found','activity_missing'].includes(error?.code);
 
 const RAYS={beam:'spellBeam',dart:'spellDart'};
-const documentKeyOf=token=>token.linkMode==='linked'?`actor-${encodeURIComponent(token.actorId)}`:`token-${encodeURIComponent(token.id)}`;
+// The host leaves the actor out of a token whose name is hidden from this member.
+const documentKeyOf=token=>token.actorId&&token.linkMode==='linked'?`actor-${encodeURIComponent(token.actorId)}`:`token-${encodeURIComponent(token.id)}`;
 
 export function createActivityUI(host,system,openModal){
   const {api,signal,storage}=host,t=(key,args)=>api.i18n.t(key,args);
@@ -158,10 +159,9 @@ export function createActivityUI(host,system,openModal){
       const state=await api.tokens.state({mapId:action.source.sceneId}),rows=[],byKey=new Map();
       if(!window.isConnected||stopped())return;
       for(const token of state.tokens||[]){
-        if(!token.actorId)continue;
         const documentKey=documentKeyOf(token),first=byKey.get(documentKey);
         if(first){first.ids.push(token.id);continue;}
-        const row={token,ids:[token.id],documentKey,target:{actorId:token.actorId,tokenId:token.id,sceneId:action.source.sceneId}};
+        const row={token,ids:[token.id],documentKey,target:{actorId:token.actorId??null,tokenId:token.id,sceneId:action.source.sceneId}};
         byKey.set(documentKey,row);rows.push(row);
       }
       const self=action.source.tokenId||'',own=(state.tokens||[]).find(token=>token.id===self||!self&&token.actorId===action.source.actorId);

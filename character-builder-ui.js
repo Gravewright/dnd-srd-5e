@@ -56,6 +56,7 @@ function openBuilder({doc,t,modal,draft,edition=draft.rulesEdition||'2014',sourc
     }
     let selected={race:'',background:'',class:''},levelSelection='';
     if(mode==='create')abilityEditor=createAbilityEditor({doc,t,roll:rollAbilityScores,signal:lifetime.signal,onChange:updateContinue});
+    function loading(step){if(!resolved)progress.textContent=`${t('builderProgress',step)} · ${t('advancementLoading')}`;}
     async function resolveChoices(input){
       if(resolved)return null;
       progress.textContent=t('builderProgress',{current:input.stage,total:input.total,name:input.item.name});
@@ -87,12 +88,13 @@ function openBuilder({doc,t,modal,draft,edition=draft.rulesEdition||'2014',sourc
         try{
           if(mode==='create'){
             const selections=Object.fromEntries(Object.entries(choices).map(([type,select])=>[type,reference(entries.find(entry=>referenceKey(entry)===select.value))]));
-            const abilities=abilityEditor.selection(),key=JSON.stringify({selections,...abilities});if(sessionKey!==key){session=createCharacterBuildSession({draft:original,...abilities,selections,sources,choose:resolveChoices,edition,role,canEdit,signal:lifetime.signal,normalize});sessionKey=key;}
+            const abilities=abilityEditor.selection(),key=JSON.stringify({selections,...abilities});if(sessionKey!==key){session=createCharacterBuildSession({draft:original,...abilities,selections,sources,choose:resolveChoices,edition,role,canEdit,signal:lifetime.signal,normalize,onStep:({type,stage,total})=>loading({current:stage,total,name:entries.find(entry=>referenceKey(entry)===choices[type].value)?.name})});sessionKey=key;}
             proposal=await session.run();
           }else{
             const value=choices.level.value,parentId=value.startsWith('existing:')?value.slice(9):undefined;
             const parent=characterClasses(original).find(candidate=>candidate.id===parentId);
             const entry=entries.find(entry=>parent?(entry.id===parent.source||entry.id===parent.item.id):referenceKey(entry)===value.slice(4));
+            loading({current:1,total:1,name:entry.name});
             proposal=await planCharacterLevelUp({draft:original,selection:{parentId,reference:reference(entry)},sources,choose:resolveChoices,edition,role,canEdit,signal:lifetime.signal,normalize});
           }
           if(resolved)return;if(!proposal){finish(null);window.close();return;}setBusy(false);review();

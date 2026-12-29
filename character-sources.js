@@ -32,7 +32,7 @@ export function mergeCharacterRules(current,{edition,packIds}){
 }
 
 export function createCharacterSources({api,storage,signal,systemId='gravewright.5e-srd'}){
-  let current=null,state={packs:[]},snapshot=characterSourceState(state,{}),generation=0,signature,pending,disposed=false,stateVersion=0,rulesVersion=0;
+  let current=null,state={packs:[]},snapshot=characterSourceState(state,{}),generation=0,signature,pending,loaded=false,disposed=false,stateVersion=0,rulesVersion=0;
   const check=()=>{if(disposed||signal?.aborted)fail('cancelled');};
   function rebuild(){
     snapshot=characterSourceState(state,current?.value,systemId);
@@ -46,25 +46,29 @@ export function createCharacterSources({api,storage,signal,systemId='gravewright
     if(!pending){
       const sv=stateVersion,rv=rulesVersion;
       pending=Promise.all([api.compendiums.state(),storage.table.get('rules')]).then(([next,rules])=>{
-        check();if(sv===stateVersion)state=next;if(rv===rulesVersion)current=rules;rebuild();return snapshot;
+        check();if(sv===stateVersion)state=next;if(rv===rulesVersion)current=rules;loaded=true;rebuild();return snapshot;
       }).finally(()=>{pending=undefined;});
     }
     await pending;check();return snapshot;
   }
+  // Changes arrive as events. Asking again before every read costs more than the reads;
+  // assertCurrent asks once, before the result is used.
+  async function ensure(){check();if(!loaded)await refresh();return snapshot;}
+  function assertUnchanged(expected){check();if(expected!==generation)fail('source_changed');}
   async function assertCurrent(expected){
     await refresh();
     if(expected!==generation)fail('source_changed');
   }
   return {
-    refresh,updateState,updateRules,assertCurrent,
+    refresh,ensure,updateState,updateRules,assertCurrent,assertUnchanged,
     get generation(){return generation;},get snapshot(){return structuredClone(snapshot);},get current(){return structuredClone(current);},get state(){return snapshot.state;},
     async list(options){await refresh();return characterSourceEntries(snapshot,options);},
     async read({packId,id}={}, {edition}={}){
-      await refresh();if(edition&&edition!==snapshot.edition)fail('source_edition_mismatch');
+      await ensure();if(edition&&edition!==snapshot.edition)fail('source_edition_mismatch');
       const entry=characterSourceEntries(snapshot,{edition:snapshot.edition}).find(row=>row.packId===packId&&row.id===id);
       if(!entry)fail('source_unavailable');
       const revision=generation,raw=await api.compendiums.read({packId,id});
-      await assertCurrent(revision);
+      assertUnchanged(revision);
       const item=compendiumItem(raw,id);if(!item||item.id!==id)fail('source_unavailable');
       requireEdition(item.data,snapshot.edition);
       return {...item,canOpen:true,canEdit:false};

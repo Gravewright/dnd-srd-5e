@@ -194,6 +194,7 @@
   "dnd5e.ui.cortante": "Slashing",
   "dnd5e.ui.curar.rolar.dado": "Heal (roll die)",
   "dnd5e.ui.custo": "Cost",
+  "costQuantity": "Pieces per cost",
   "dnd5e.ui.d10": "d10",
   "dnd5e.ui.d12": "d12",
   "dnd5e.ui.d6": "d6",

@@ -1,8 +1,8 @@
 # DnD 5e SRD
 
-A fifth-edition game system for Gravewright VTT, with **2014 / SRD 5.1** and **2024 / SRD 5.2.1** rules. **0.3.0 Alpha**.
+A fifth-edition game system for Gravewright VTT, with **2014 / SRD 5.1** and **2024 / SRD 5.2.1** rules. **0.3.1 Alpha**.
 
-[Português brasileiro](README.pt-BR.md) · [Marketplace](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.3.0) · [Download ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.0) · [Release notes](docs/releases/0.3.0.md) · [Report an issue](https://github.com/Gravewright/dnd-srd-5e/issues)
+[Português brasileiro](README.pt-BR.md) · [Marketplace](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.3.1) · [Download ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.1) · [Release notes](docs/releases/0.3.1.md) · [Report an issue](https://github.com/Gravewright/dnd-srd-5e/issues)
 
 One package brings character, monster and item sheets, SRD compendiums, guided character creation, a turn order and automation for both editions.
 
@@ -12,7 +12,7 @@ This is an independent project, not affiliated with or endorsed by Wizards of th
 
 | Component | Version |
 | --- | --- |
-| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases) | **0.4.6 or newer** |
+| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases) | **0.5.0 or newer** |
 | [Translator](https://github.com/Gravewright/translator), for Portuguese or Spanish | **0.1.8 or newer** |
 
 ## Install
@@ -22,7 +22,7 @@ This is an independent project, not affiliated with or endorsed by Wizards of th
 3. The GM chooses the edition in **Settings → System → Customize → Rules edition**. The default is 2014.
 4. For Portuguese or Spanish, turn on Translator in the table. Each user chooses the language in **Settings → Preferences**.
 
-To install from a file, download the ZIP from the [release](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.0), check its SHA-256 and use **Systems → Install system → Install from ZIP**.
+To install from a file, download the ZIP from the [release](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.1), check its SHA-256 and use **Systems → Install system → Install from ZIP**.
 
 ## Rules edition
 
@@ -48,6 +48,12 @@ On a finished character, abilities, proficiencies, class, level and maximum reso
 - Dropping a compendium item on a sheet makes an independent copy.
 
 A content module appears in the list when it brings item compendiums and accepts this system's version. Items without an edition work in both.
+
+## Merchants and treasure
+
+Buying, selling, taking loot and splitting money on the table change the character sheet: coins in **Inventory**, weapons and other items in their lists. An item keeps the price written in it, in PP, GP, EP, SP or CP. **Pieces per cost** is how many pieces that price buys, such as 20 arrows for 1 GP in 2024.
+
+Items whose price the SRD does not give, such as most magic items, need a price from the GM.
 
 ## Combat
 
@@ -84,7 +90,7 @@ The collections are partial and their text is in English. See [coverage and prov
 - Durations without a defined end do not expire on their own.
 - Automation runs in the browser. Conditions on monsters are removed by the GM's browser, and nothing runs after everyone closes the table.
 
-A creature is inside an area when the area covers the center of one of its squares. The marks can be changed before applying.
+A creature is inside an area when the area covers the center of one of its squares or hexagons. The marks can be changed before applying.
 
 [AUTOMATION.md](AUTOMATION.md), in Portuguese, details each rule and its data format.
 
@@ -103,10 +109,10 @@ In an [issue report](https://github.com/Gravewright/dnd-srd-5e/issues), include 
 
 ## Develop
 
-Requires **Node.js 22+**, **Python 3.14+**, [uv](https://docs.astral.sh/uv/) and a separate, unchanged checkout of **VTT 0.4.6**. There are no npm dependencies.
+Requires **Node.js 22+**, **Python 3.14+**, [uv](https://docs.astral.sh/uv/) and a separate, unchanged checkout of **VTT 0.5.0**. There are no npm dependencies.
 
 ```sh
-git clone --branch v0.4.6 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
+git clone --branch v0.5.0 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
 export GRAVEWRIGHT_TEST_HOST_ROOT="$(realpath ../gravewright)"
 uv sync --project "$GRAVEWRIGHT_TEST_HOST_ROOT" --locked
 python scripts/validate_locales.py

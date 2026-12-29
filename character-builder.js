@@ -52,7 +52,7 @@ function result(data,plans,refs,{normalize=clone,fullHealth=false}={}){
 function checkGeneration(sources,generation){if(generation!==undefined&&sources.generation!==generation)fail('source_changed');}
 
 /** A resumable private draft. The injected choose callback never receives the caller's object. */
-export function createCharacterBuildSession({draft,scores,abilityMethod='standard',rolledScores=[],selections,sources,choose,edition='2014',role='gm',canEdit=true,signal,normalize}){
+export function createCharacterBuildSession({draft,scores,abilityMethod='standard',rolledScores=[],selections,sources,choose,edition='2014',role='gm',canEdit=true,signal,normalize,onStep}){
   if(!canEdit)fail('builder_readonly');
   if(!canCreateCharacter(draft))fail('builder_not_empty');
   const refs=['race','background','class'].map(type=>{
@@ -64,9 +64,10 @@ export function createCharacterBuildSession({draft,scores,abilityMethod='standar
   async function run(){
     if(finished||cancelled(signal))return null;
     while(stage<refs.length){
-      const type=['race','background','class'][stage],item=await sources.read(refs[stage],{edition});
+      const type=['race','background','class'][stage];onStep?.({type,stage:stage+1,total:3});
+      const item=await sources.read(refs[stage],{edition});
       if(cancelled(signal))return null;checkGeneration(sources,generation);validateItem(item,type,edition);
-      const catalog=await sources.catalog({draft:clone(data),item,operation:'drop'});
+      const catalog=await sources.catalog({draft:clone(data),item,operation:'drop',options:{level:1}});
       if(cancelled(signal))return null;checkGeneration(sources,generation);
       const plan=await choose({draft:clone(data),item,catalog,signal,options:{type:'character',edition,role,canEdit,classLevel:1,promptLevel:false},stage:stage+1,total:3});
       if(!plan||cancelled(signal)){finished=true;return null;}
@@ -99,7 +100,7 @@ export async function planCharacterLevelUp({draft,selection,sources,choose,editi
   const item=parent?parent.item:visible;
   const identity=value=>value.data?.classIdentifier||value.data?.identifier||value.id;
   if(!parent&&status.classes.some(candidate=>identity(candidate.item)===identity(item)))fail('builder_class_exists');
-  const catalog=await sources.catalog({draft:clone(draft),item,operation:parent?'sync':'drop'});
+  const catalog=await sources.catalog({draft:clone(draft),item,operation:parent?'sync':'drop',options:{level:status.level+1}});
   if(cancelled(signal))return null;checkGeneration(sources,generation);
   const classLevel=parent?parent.level+1:1;
   const planner=parent?(data,item,book,answers)=>syncAdvancementLevel(data,parent.id,classLevel,book,answers):planAdvancement;

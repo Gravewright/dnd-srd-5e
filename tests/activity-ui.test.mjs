@@ -104,7 +104,7 @@ test('activity controls and editor fields have translated, stable accessible nam
 test('a player targets only delivered tokens and learns no hidden name or hit points',async()=>{
   const {world,client,controller}=setup(),doc=document();
   world.tokens.forEach(token=>{token.canControl=token.actorId==='hero';});
-  Object.assign(world.tokens.find(token=>token.id==='enemy'),{name:'',bars:{}});
+  Object.assign(world.tokens.find(token=>token.id==='enemy'),{name:'',bars:{},actorId:null,linkMode:'snapshot'});
   const action=await controller.prepare({source,collection:'weapons',itemId:weapon.id});
   await controller.roll(action.id,'damage');
   const reads=[],read=client.api.actors.sheet;client.api.actors.sheet=(id,...args)=>{reads.push(id);return read(id,...args);};
@@ -115,5 +115,6 @@ test('a player targets only delivered tokens and learns no hidden name or hit po
   assert.equal(names.length,world.tokens.length);
   assert.ok(doc.querySelectorAll('span').some(node=>node.textContent==='activityGMApplies'));
   assert.equal(doc.querySelectorAll('button').filter(node=>node.textContent==='apply').length,2,'Only controlled targets can receive the result here.');
-  assert.ok(!reads.includes('monster'),'The enemy sheet is never requested.');
+  assert.ok(doc.querySelectorAll('div').some(node=>node.dataset.documentKey==='token-enemy'),'A token without an actor is still a target.');
+  assert.ok(!reads.includes('monster')&&!reads.includes(null),'The enemy sheet is never requested.');
 });

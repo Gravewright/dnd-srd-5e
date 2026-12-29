@@ -8,7 +8,7 @@ jobs:
   validate:
     strategy:
       matrix:
-        host: [d2173212f64d791de31df0c318019e0671b4c98b] # Gravewright 0.4.6
+        host: [c8fabc60c7cf922d9f9cd5066a6db815c7ba94ab] # Gravewright 0.5.0
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955

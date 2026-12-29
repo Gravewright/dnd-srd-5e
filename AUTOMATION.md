@@ -186,7 +186,7 @@ marcados. O jogador altera só as fichas que pode editar; o resto vai para o
 mestre por **Enviar ao mestre**.
 
 A área usa a escala da cena. A criatura está dentro quando o molde cobre o centro
-de um dos quadrados dela, e as marcas podem ser mudadas antes de aplicar. O molde
+de um dos quadrados ou hexágonos dela, e as marcas podem ser mudadas antes de aplicar. O molde
 e as condições de uma magia de concentração ficam ligados ao conjurador e saem
 quando a concentração acaba. Nos monstros, quem retira é o navegador do mestre.
 

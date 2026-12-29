@@ -67,61 +67,49 @@ test('assignment clones existing data and preserves unrelated ability metadata',
   assert.deepEqual(draft,before);
 });
 
-test('native ability rolls use six sequential 4d6kh3 requests and coalesce concurrent clicks',async()=>{
-  const values=[3,12,18,9,9,12],requests=[];let sequence=0,active=0;
-  const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{
-    requests.push(request);assert.equal(active++,0);await Promise.resolve();active--;return values[requests.length-1];
-  }});
+test('the six scores are one native request, and concurrent clicks share it',async()=>{
+  const values=[3,12,18,9,9,12],requests=[];let sequence=0;
+  const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{requests.push(request);await Promise.resolve();return values;}});
   const first=roll();assert.equal(roll(),first);assert.deepEqual(await first,values);
-  assert.equal(requests.length,6);assert.equal(new Set(requests.map(request=>request.requestId)).size,6);
-  assert.ok(requests.every(request=>request.expression==='4d6kh3'));
+  assert.deepEqual(requests.map(({expression,repeat,requestId})=>({expression,repeat,requestId})),[{expression:'4d6kh3',repeat:6,requestId:'request-1'}]);
 });
 
-test('a failed roll resumes partial results and retries the same logical request',async()=>{
-  let sequence=0,failed=false;const requests=[];
-  const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{
-    requests.push(request);if(request.requestId==='request-3'&&!failed){failed=true;throw new Error('Disconnected');}
-    return 9+Number(request.requestId.split('-')[1]);
-  }});
-  await assert.rejects(roll(),/Disconnected/);assert.equal(requests.length,3);
-  assert.deepEqual(await roll(),[10,11,12,13,14,15]);
-  assert.deepEqual(requests.map(request=>request.requestId),['request-1','request-2','request-3','request-3','request-4','request-5','request-6']);
-});
-
-test('a successful full set permits a fresh set and exposes no mutable internal results',async()=>{
+test('a failed roll retries the same logical request',async()=>{
   let sequence=0;const requests=[];
-  const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{requests.push(request);return 12;}});
+  const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{requests.push(request.requestId);if(requests.length===1)throw new Error('Disconnected');return [10,11,12,13,14,15];}});
+  await assert.rejects(roll(),/Disconnected/);assert.deepEqual(await roll(),[10,11,12,13,14,15]);
+  assert.deepEqual(requests,['request-1','request-1']);
+});
+
+test('a successful set permits a fresh one and exposes no mutable internal results',async()=>{
+  let sequence=0;const requests=[],values=Array(6).fill(12);
+  const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{requests.push(request.requestId);return values;}});
   const first=await roll();first[0]=30;
-  assert.deepEqual(await roll(),[12,12,12,12,12,12]);
-  assert.equal(requests.length,12);assert.equal(new Set(requests.map(request=>request.requestId)).size,12);
+  assert.deepEqual(await roll(),[12,12,12,12,12,12]);assert.deepEqual(requests,['request-1','request-2']);
 });
 
 test('invalid native values never produce an array and retry their receipt',async()=>{
-  for(const invalid of [2,19,4.5,'12',NaN,null,undefined]){
-    let sequence=0,failed=false;const requests=[];
-    const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{
-      requests.push(request);if(!failed){failed=true;return invalid;}return 12;
-    }});
+  const good=Array(6).fill(12);
+  for(const invalid of [12,null,undefined,[],good.slice(1),[...good,12],...[2,19,4.5,'12',NaN,null].map(value=>[...good.slice(1),value])]){
+    let sequence=0;const requests=[];
+    const roll=createAbilityRoll({newRequestId:()=>`request-${++sequence}`,roll:async request=>{requests.push(request.requestId);return requests.length===1?invalid:good;}});
     await assert.rejects(roll(),{code:'builder_invalid_ability_roll'});
-    assert.deepEqual(await roll(),[12,12,12,12,12,12]);assert.equal(requests[0].requestId,requests[1].requestId);
+    assert.deepEqual(await roll(),good);assert.deepEqual(requests,['request-1','request-1']);
   }
   await assert.rejects(createAbilityRoll({})(),{code:'builder_ability_roll_unavailable'});
 });
 
-test('cancellation ignores late native results, stops further requests and never starts another set',async()=>{
+test('cancellation ignores a late native result and never starts another set',async()=>{
   const controller=new AbortController();let finish,calls=0;
   const roll=createAbilityRoll({signal:controller.signal,roll:request=>{
     assert.equal(request.signal,controller.signal);calls++;return new Promise(resolve=>{finish=resolve;});
   }});
-  const pending=roll();await Promise.resolve();controller.abort();finish(12);
+  const pending=roll();await Promise.resolve();controller.abort();finish(Array(6).fill(12));
   assert.equal(await pending,null);assert.equal(await roll(),null);assert.equal(calls,1);
 });
 
-test('cancellation during a failed native request also discards partial results',async()=>{
-  const controller=new AbortController();let fail,calls=0;
-  const roll=createAbilityRoll({signal:controller.signal,roll:()=>{
-    if(++calls===1)return Promise.resolve(12);return new Promise((resolve,reject)=>{fail=reject;});
-  }});
-  const pending=roll();await Promise.resolve();await Promise.resolve();controller.abort();fail(new Error('Aborted'));
-  assert.equal(await pending,null);assert.equal(calls,2);
+test('cancellation during a failed native request ends quietly',async()=>{
+  const controller=new AbortController();let fail;
+  const roll=createAbilityRoll({signal:controller.signal,roll:()=>new Promise((resolve,reject)=>{fail=reject;})});
+  const pending=roll();await Promise.resolve();controller.abort();fail(new Error('Aborted'));assert.equal(await pending,null);
 });

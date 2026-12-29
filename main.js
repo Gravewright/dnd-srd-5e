@@ -33,7 +33,7 @@ function mountCasting(block,system) {
 let host, system, settingsModal,releaseCatalog;
 export default {
   async start(context) {
-    if(!context.i18n?.register||!context.api?.i18n?.t)throw new Error('DnD 5e SRD requires Gravewright VTT 0.4.6 or newer with the official Translator i18n API.');
+    if(!context.i18n?.register||!context.api?.i18n?.t)throw new Error('DnD 5e SRD requires Gravewright VTT 0.5.0 or newer with the official Translator i18n API.');
     if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
     host=context;
     const {schemas,layouts,locales,actions}=await context.assets.json('system.json');
@@ -73,7 +73,7 @@ export default {
       await binding.ready;return binding.dispose;
     }});
     register('combat.tracker',{mode:'replace',mount:block=>mountTracker(block,system)});
-    register('scene.controls',{mode:'augment',mount:block=>mountDeathMarkers(block,system)});
+    register('scene.controls',{mode:'augment',mount:block=>{mountDeathMarkers(block,system);system.effectLinks.mountScene(block);}});
   },
   async customize() {
     if(settingsModal?.isConnected){settingsModal.focus();return;}

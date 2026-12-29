@@ -147,3 +147,47 @@ class ReleasedHostContractTests(TestCase):
         self.assertEqual(actor.data, authored, 'Hidden documents keep their data')
         self.select_edition('2014')
         self.assertEqual(sheet(self.campaign.pk, self.gm.pk, actor.pk)['data'], authored)
+
+    def trade(self, action, user=None, **payload):
+        return invoke(self.campaign.pk, (user or self.player).pk, 'trade', action, payload, uuid.uuid4())
+
+    def stocks(self):
+        return {row['kind']: row for row in invoke(self.campaign.pk, self.player.pk, 'trade', 'state', {})['stocks']}
+
+    def open_stock(self, sources, quantity=None, **fields):
+        row = self.trade('create', self.gm, **fields)
+        row = self.trade('update', self.gm, id=row['id'], version=row['version'], open=True)
+        self.trade('addEntries', self.gm, id=row['id'], sources=sources, **({'quantity': quantity} if quantity else {}))
+        return {entry['name']: entry for entry in self.stocks()[fields.get('kind', 'merchant')]['entries']}
+
+    def test_merchants_and_chests_change_the_real_sheet(self):
+        self.engine.configure(self.campaign.pk, {self.manifest['id']: self.manifest['version']}, {}, '0')
+        self.select_edition('2024')
+        actor = Actor.objects.create(campaign=self.campaign, name='Buyer', type='character',
+            permissions={str(self.player.pk): 'owner'}, data={'rulesEdition': '2024', 'currency': {'gp': 60}})
+        found = {entry['name']: {'packId': pack['id'], 'id': entry['id']}
+                 for pack in invoke(self.campaign.pk, self.gm.pk, 'compendiums', 'state', {})['packs']
+                 for entry in pack['entries'] if entry['kind'] == 'item' and entry['name'] in ('Longsword', 'Arrows', 'Chain Mail')}
+        entries = self.open_stock(list(found.values()), name='Mira', money=10000)
+        self.assertEqual({name: entry['price'] for name, entry in entries.items()},
+                         {'Longsword': 1500, 'Arrows': 100, 'Chain Mail': 7500})
+        shop = {'id': self.stocks()['merchant']['id'], 'actorId': str(actor.pk)}
+        for name, count in (('Longsword', 2), ('Arrows', 1)):
+            self.trade('buy', **shop, entryId=entries[name]['id'], quantity=count, price=entries[name]['price'])
+        actor.refresh_from_db()
+        self.assertEqual(actor.data['currency']['gp'], 29)
+        self.assertEqual([(row['name'], row['quantity']) for row in actor.data['weapons']], [('Longsword', 2)])
+        self.assertEqual([(row['name'], row['quantity']) for row in actor.data['inventory']], [('Arrows', 20)],
+                         'One purchase brings the pieces the rules sell together')
+        with self.assertRaises(ModuleFailure):
+            self.trade('buy', **shop, entryId=entries['Chain Mail']['id'], quantity=1, price=7500)
+        self.trade('sell', **shop, itemId=actor.data['weapons'][0]['id'], quantity=1, price=1500)
+        chest = self.open_stock([found['Longsword']], quantity=3, kind='chest', name='Coffer', money=5000)
+        loot = {'id': self.stocks()['chest']['id'], 'actorId': str(actor.pk)}
+        self.trade('take', **loot, entryId=chest['Longsword']['id'], quantity=2)
+        self.trade('takeMoney', **loot, amount=1000)
+        self.trade('split', id=loot['id'], count=1, each=4000)
+        actor.refresh_from_db()
+        self.assertEqual(sum(row['quantity'] for row in actor.data['weapons']), 3)
+        coins = {'pp': 1000, 'gp': 100, 'ep': 50, 'sp': 10, 'cp': 1}
+        self.assertEqual(sum(coins[key] * value for key, value in actor.data['currency'].items()), 2900 + 750 + 5000)

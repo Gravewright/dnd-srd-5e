@@ -11,10 +11,10 @@ def main():
     source = Path(__file__).resolve().parents[1]
     host = Path(os.environ.get('GRAVEWRIGHT_TEST_HOST_ROOT') or source.parents[2]).resolve()
     if not (host / 'manage.py').is_file():
-        raise RuntimeError('Set GRAVEWRIGHT_TEST_HOST_ROOT to the released Gravewright 0.4.6 checkout.')
+        raise RuntimeError('Set GRAVEWRIGHT_TEST_HOST_ROOT to the released Gravewright 0.5.0 checkout.')
     host_version = tomllib.loads((host / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
-    if host_version != '0.4.6':
-        raise RuntimeError(f'This compatibility suite requires released VTT 0.4.6; received {host_version}.')
+    if host_version != '0.5.0':
+        raise RuntimeError(f'This compatibility suite requires released VTT 0.5.0; received {host_version}.')
     version = json.loads((source / 'manifest.json').read_text(encoding='utf-8'))['version']
     archive = source / 'dist' / f'gravewright-5e-srd-{version}.zip'
     if not archive.is_file():

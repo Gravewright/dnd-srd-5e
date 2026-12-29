@@ -1,13 +1,13 @@
 {
   "id": "gravewright.5e-srd",
   "name": "DnD 5e SRD",
-  "version": "0.3.0",
-  "description": "DnD 5e SRD for Gravewright VTT 0.4.6 or newer: one browser system with character, monster and item sheets, guided character creation, licensed SRD compendiums, table-wide 2014/2024 rules and package-owned automation.",
+  "version": "0.3.1",
+  "description": "DnD 5e SRD for Gravewright VTT 0.5.0 or newer: one browser system with character, monster and item sheets, guided character creation, licensed SRD compendiums, table-wide 2014/2024 rules and package-owned automation.",
   "author": "Ricardo Tristão; Gravewright contributors",
   "license": "MIT AND CC-BY-4.0",
   "sdk": {
-    "requires": ">=1.3.0 <2.0.0",
-    "tested": "1.3.0"
+    "requires": ">=1.4.0 <2.0.0",
+    "tested": "1.4.0"
   },
   "entry": "main.js",
   "content": {
@@ -103,6 +103,81 @@
       "formula": "1d20 + @init",
       "manualInput": "number",
       "requiresProvider": false
+    },
+    "trade": {
+      "currency": "gp",
+      "actorTypes": [
+        "character"
+      ],
+      "coins": [
+        {
+          "path": "currency.pp",
+          "value": 1000
+        },
+        {
+          "path": "currency.gp",
+          "value": 100
+        },
+        {
+          "path": "currency.ep",
+          "value": 50
+        },
+        {
+          "path": "currency.sp",
+          "value": 10
+        },
+        {
+          "path": "currency.cp",
+          "value": 1
+        }
+      ],
+      "price": {
+        "path": "cost",
+        "units": {
+          "pp": 1000,
+          "gp": 100,
+          "ep": 50,
+          "sp": 10,
+          "cp": 1
+        }
+      },
+      "lot": "costQuantity",
+      "items": [
+        {
+          "path": "weapons",
+          "types": [
+            "weapon"
+          ]
+        },
+        {
+          "path": "inventory",
+          "types": [
+            "armor",
+            "equipment",
+            "consumable"
+          ]
+        },
+        {
+          "path": "equipment",
+          "types": [
+            "armor",
+            "equipment",
+            "consumable"
+          ]
+        }
+      ],
+      "entry": {
+        "id": "$id",
+        "source": "$source",
+        "name": "$name",
+        "type": "$type",
+        "data": "$data",
+        "quantity": "$quantity",
+        "equipped": false,
+        "attuned": false,
+        "prepared": false,
+        "enabled": true
+      }
     },
     "variants": {
       "storageKey": "rules",

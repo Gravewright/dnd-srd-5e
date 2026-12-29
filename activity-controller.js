@@ -13,6 +13,8 @@ const fail=code=>Object.assign(new Error(code),{code});
 const part=value=>{if(typeof value!=='string'||!value||value.length>100)throw fail('activity_invalid');return encodeURIComponent(value);};
 const uuid=()=>crypto.randomUUID();
 const context=value=>({actorId:part(value?.actorId)&&value.actorId,tokenId:value.tokenId||null,sceneId:value.sceneId||null});
+// A target may be a token whose actor the host does not name. The token still identifies it.
+const aimAt=value=>value?.actorId==null&&value?.tokenId?{actorId:null,tokenId:part(value.tokenId)&&value.tokenId,sceneId:value.sceneId||null}:context(value);
 
 export function createActivityController({api,storage,signal,derive=data=>data,t=key=>key,onBind=()=>{}}) {
   const indexKey='activities.index';
@@ -28,22 +30,23 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     if(!view.canEdit)throw fail('permission_denied');return view;
   }
   async function targetDocument(target) {
-    const selected=context(target);
+    const selected=aimAt(target);
     if(!selected.tokenId)return {...selected,documentKey:`actor-${part(selected.actorId)}`};
     if(!selected.sceneId)throw fail('activity_invalid');
     const state=await api.tokens.state({mapId:selected.sceneId});
-    const token=state.tokens?.find(row=>row.id===selected.tokenId&&row.actorId===selected.actorId);
+    const token=state.tokens?.find(row=>row.id===selected.tokenId&&(!row.actorId||!selected.actorId||row.actorId===selected.actorId));
     if(!token)throw fail('not_found');
     const independent=token.linkMode!=='linked';
-    return {...selected,tokenId:independent?selected.tokenId:null,conditionTokenId:selected.tokenId,hidden:token.hidden===true,
-      documentKey:independent?`token-${part(selected.tokenId)}`:`actor-${part(selected.actorId)}`};
+    const actorId=token.actorId??selected.actorId;
+    return {...selected,actorId,tokenId:independent?selected.tokenId:null,conditionTokenId:selected.tokenId,hidden:token.hidden===true,
+      documentKey:independent?`token-${part(selected.tokenId)}`:`actor-${part(actorId)}`};
   }
   async function withConditions(data,source,change) {
     const tokenId=source.conditionTokenId||source.tokenId;
     if(!tokenId)return change(data);
     if(!source.sceneId)throw fail('activity_invalid');
     const state=await api.tokens.state({mapId:source.sceneId});
-    const token=state.tokens?.find(row=>row.id===tokenId&&row.actorId===source.actorId);
+    const token=state.tokens?.find(row=>row.id===tokenId&&(!row.actorId||!source.actorId||row.actorId===source.actorId));
     if(!token)throw fail('not_found');
     const previous=data.conditions,had=Object.hasOwn(data,'conditions');
     const conditions=(token.conditions||[]).map(row=>typeof row==='string'?row:row?.status||row?.conditionId||row?.code).filter(code=>CONDITIONS.includes(code));
@@ -178,7 +181,7 @@ export function createActivityController({api,storage,signal,derive=data=>data,t
     await sheet(recipient);await use(id);
     const index=options.index,one=Number.isInteger(index);
     if(one&&(!['attack','damage'].includes(phase)||index<0||index>=(action.activity.projectiles||0)))throw fail('activity_invalid');
-    const aimed=one&&target?{target:context(target),documentKey:(await targetDocument(target)).documentKey}:{};
+    const aimed=one&&target?{target:aimAt(target),documentKey:(await targetDocument(target)).documentKey}:{};
     const name=phase==='save'?`save.${recipient.documentKey}`:one?`${phase}.p${index}`:phase;
     const result=await step(id,name,async()=>{
       const source=await sheet(action.source),sourceData=derive(copy(source.data),source),item=itemOf(sourceData,action);

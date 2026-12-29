@@ -39,26 +39,23 @@ export function assignAbilityScores(draft,scores,options){
   return data;
 }
 
-// A failed request retries its receipt and keeps already completed scores. Only
-// a complete six-score set permits starting a fresh set of native dice rolls.
+// The six scores are one roll of the host, so the table reads them in one message.
+// A failed request keeps its receipt; only a complete set permits another roll.
 export function createAbilityRoll({roll,signal,newRequestId=()=>crypto.randomUUID()}){
-  let scores=[],requestId,pending;
+  let requestId,pending;
   return function rollAbilities(){
     if(signal?.aborted)return Promise.resolve(null);
     if(pending)return pending;
     pending=Promise.resolve().then(async()=>{
       if(signal?.aborted)return null;
       if(typeof roll!=='function')fail('builder_ability_roll_unavailable');
-      while(scores.length<6){
-        requestId??=newRequestId();
-        let value;
-        try{value=await roll({expression:'4d6kh3',requestId,signal});}
-        catch(error){if(signal?.aborted)return null;throw error;}
-        if(signal?.aborted)return null;
-        if(!validRoll(value))fail('builder_invalid_ability_roll');
-        scores.push(value);requestId=undefined;
-      }
-      const result=[...scores];scores=[];return result;
+      requestId??=newRequestId();
+      let values;
+      try{values=await roll({expression:'4d6kh3',repeat:6,requestId,signal});}
+      catch(error){if(signal?.aborted)return null;throw error;}
+      if(signal?.aborted)return null;
+      if(!Array.isArray(values)||values.length!==6||![...values].every(validRoll))fail('builder_invalid_ability_roll');
+      requestId=undefined;return [...values];
     }).finally(()=>{pending=undefined;});
     return pending;
   };

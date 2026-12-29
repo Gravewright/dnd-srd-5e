@@ -42,20 +42,23 @@ test('saving rules preserves unrelated settings and distinguishes an empty sourc
   next.optional.flanking=false;assert.equal(before.value.optional.flanking,true);
 });
 
-test('changed source settings reject in-flight reads and explicit empty does not fall back',async()=>{
+test('settings changed here reject in-flight reads and explicit empty does not fall back',async()=>{
   const origin=item('origin'),f=fixture([pack(srd,[origin])],{origin});let finish,started;
   const reading=new Promise(resolve=>{started=resolve;});
   f.api.compendiums.read=()=>{started();return new Promise(resolve=>{finish=resolve;});};
   const result=f.source.read({packId:srd,id:'origin'});await reading;
-  f.setRules({revision:1,value:{characterSources:selected([])}});finish(origin);
+  const rules={revision:1,value:{characterSources:selected([])}};f.setRules(rules);f.source.updateRules(rules);finish(origin);
   await assert.rejects(result,error=>error.code==='source_changed');
   assert.deepEqual(await f.source.list(),[]);
 });
 
-test('grants changing in flight are detected even without an event',async()=>{
+test('grants changing without an event are detected before a result is used',async()=>{
   const origin=item('origin'),f=fixture([pack(srd,[origin])],{origin});
   f.api.compendiums.read=async()=>{f.setState({packs:[]});return origin;};
-  await assert.rejects(f.source.read({packId:srd,id:'origin'}),error=>error.code==='source_changed');
+  await f.source.refresh();const revision=f.source.generation;
+  assert.equal((await f.source.read({packId:srd,id:'origin'})).id,'origin');
+  await assert.rejects(f.source.assertCurrent(revision),error=>error.code==='source_changed');
+  await assert.rejects(f.source.read({packId:srd,id:'origin'}),error=>error.code==='source_unavailable');
 });
 
 test('older initial reads cannot replace a newer settings save or compendium event',async()=>{
@@ -80,7 +83,7 @@ test('filtered dependencies never read unselected packs and disabled level-up ro
   const engine=createCatalog(f.api,systemId,{sources:f.source});
   const catalog=await engine.load({item:root,draft:{},operation:'drop'});
   assert(catalog.has('allowed'));assert(!catalog.has('forbidden'));assert.deepEqual(f.calls,[{packId:srd,ids:['allowed']}]);
-  f.setRules({revision:1,value:{characterSources:selected([])}});
+  f.setRules({revision:1,value:{characterSources:selected([])}});await f.source.refresh();
   await assert.rejects(engine.load({item:root,operation:'sync'}),error=>error.code==='source_unavailable');
   const removal=await engine.load({item:root,operation:'remove'});assert(removal.has('root'));assert(!removal.has('allowed'));
 });
@@ -88,10 +91,10 @@ test('filtered dependencies never read unselected packs and disabled level-up ro
 test('filtered catalog rejects a changed source during a dependency read and recovers',async()=>{
   const root=item('root','class',{advancement:[{type:'ItemGrant',configuration:{items:[{id:'benefit'}]}}]}),benefit=item('benefit','feature');
   const f=fixture([pack(srd,[root,benefit])],{root,benefit});let first=true;
-  f.api.compendiums.read=async()=>{if(first){first=false;f.setRules({revision:1,value:{characterSources:selected([])}});}return {entries:[benefit]};};
+  f.api.compendiums.read=async()=>{if(first){first=false;f.source.updateRules({revision:1,value:{characterSources:selected([])}});}return {entries:[benefit]};};
   const engine=createCatalog(f.api,systemId,{sources:f.source});
   await assert.rejects(engine.load({item:root}),error=>error.code==='source_changed');
-  f.setRules({revision:2,value:{characterSources:selected([srd])}});
+  f.source.updateRules({revision:2,value:{characterSources:selected([srd])}});
   assert((await engine.load({item:root})).has('benefit'));
 });
 
@@ -101,4 +104,29 @@ test('class resynchronization cannot reacquire disabled-source roots from ledger
   await assert.rejects(engine.load({item:root,draft}),error=>error.code==='source_unavailable');
   assert.equal(f.calls.length,0);
   assert((await engine.load({item:old,draft,operation:'remove'})).has('old'));
+});
+
+test('building from many packs asks for the index once and reads packs together',async()=>{
+  const documents={},packs=[],items=[];
+  for(let book=0;book<21;book++){
+    const rows=[item(`grant-${book}`,'feature'),item(`late-${book}`,'feature')];
+    for(const row of rows)documents[row.id]=row;
+    items.push({id:`grant-${book}`});packs.push(pack(`book-${book}`,rows));
+  }
+  const root=item('root','class',{advancement:[
+    {type:'ItemGrant',level:1,configuration:{items}},
+    {type:'ItemGrant',level:3,configuration:{items:Array.from({length:21},(_,book)=>({id:`late-${book}`}))}},
+  ]});
+  documents.root=root;packs.push(pack('classes',[root]));
+  const f=fixture(packs,documents,{revision:1,value:{characterSources:selected(packs.map(row=>row.id))}});
+  let states=0,open=0,most=0;const {state,read}=f.api.compendiums;
+  f.api.compendiums.state=async()=>{states++;return state();};
+  f.api.compendiums.read=async request=>{open++;most=Math.max(most,open);await new Promise(resolve=>setImmediate(resolve));open--;return read(request);};
+  await f.source.list({types:['class']});const generation=f.source.generation;
+  const chosen=await f.source.read({packId:'classes',id:'root'}),engine=createCatalog(f.api,systemId,{sources:f.source});
+  const catalog=await engine.load({item:chosen,draft:{},operation:'drop',options:{level:1}});
+  await f.source.assertCurrent(generation);
+  assert(catalog.has('grant-20'));assert(!catalog.has('late-0'),'Nothing above the level is read.');
+  assert.equal(states,2);assert.equal(f.calls.length,22);assert.equal(most,4);
+  assert((await engine.load({item:chosen,draft:{},operation:'drop'})).has('late-20'),'Without a level every row is read.');
 });

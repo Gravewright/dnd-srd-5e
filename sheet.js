@@ -443,7 +443,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     render();
   }
   const rollHitPoints=async ({expression,requestId,signal})=>rollResult(await api.dice.roll(expression,{label:t('rollHitPoints'),visibility:'public'},{requestId,signal})).total;
-  const rollAbilityScores=async ({expression,requestId,signal})=>rollResult(await api.dice.roll(expression,{label:t('builderRollAbilities'),visibility:'public'},{requestId,signal})).total;
+  const rollAbilityScores=async ({expression,repeat,requestId,signal})=>((await api.dice.roll(expression,{repeat,label:t('builderRollAbilities'),visibility:'public'},{requestId,signal})).roll?.batch||[]).map(({result})=>rollResult(result).total);
   async function runCharacterBuilder(mode){
     if(!compendiumOnly||!view.canEdit||builderBusy)return;
     builderBusy=true;shell.inert=true;
@@ -514,6 +514,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
           const raw=transfer.getData('application/x-gravewright-compendium');
           const ref=raw?JSON.parse(raw):null;
           if(!ref||ref.campaign!==context.tableId||ref.kind!=='item'||typeof ref.id!=='string'||typeof ref.packId!=='string')throw Object.assign(Error('unsupported_item'),{code:'unsupported_item'});
+          await system.characterSources.refresh();
           item={...await system.characterSources.read(ref,{edition}),canOpen:true,canEdit:false};
         }else item=await droppedItem(transfer,{api,context,accepts:item=>!signal.aborted&&!!destination(item),t});
         if(signal.aborted)return;

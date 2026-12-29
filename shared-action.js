@@ -15,7 +15,7 @@ function cleanResult(name,row){
   if(kind==='resist')return {resisted:true};
   if(kind==='apply')return {applied:true,amount:whole(row.amount||0,0,1e5),kind:['damage','healing','temporary'].includes(row.kind)?row.kind:null,
     ...(row.documentKey?{documentKey:documentKey(row.documentKey)}:{})};
-  if(row.target)Object.assign(result,{target:{actorId:id(row.target.actorId),tokenId:optional(row.target.tokenId),sceneId:optional(row.target.sceneId)},documentKey:documentKey(row.documentKey)});
+  if(row.target)Object.assign(result,{target:{actorId:row.target.tokenId?optional(row.target.actorId):id(row.target.actorId),tokenId:optional(row.target.tokenId),sceneId:optional(row.target.sceneId)},documentKey:documentKey(row.documentKey)});
   result.total=row.total===null&&kind==='save'?null:whole(row.total,-1000,1e5);
   if(kind==='save')return {...result,dc:whole(row.dc,0,100),success:row.success===true};
   Object.assign(result,{natural:Number.isInteger(row.natural)?whole(row.natural,1,20):null,expression:String(row.expression||'').slice(0,400),critical:row.critical===true});

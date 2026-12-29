@@ -16,7 +16,7 @@ export function createAreaPlacement({api,t}){
     const [maps,tokens]=await Promise.all([api.maps.state(),api.tokens.state({mapId:sceneId})]),map=(maps.maps||[]).find(row=>row.id===sceneId);
     if(!map)throw fail('not_found');
     const scale=mapScale(map);
-    return {scale,tokens:(tokens.tokens||[]).filter(token=>token.actorId).map(token=>({id:token.id,token,box:tokenBox(token,scale)}))};
+    return {scale,tokens:(tokens.tokens||[]).map(token=>({id:token.id,token,box:tokenBox(token,scale)}))};
   }
   const inside=(markers,tokens,casterId)=>tokens.filter(({id,box})=>id!==casterId&&markers.some(marker=>insideArea(marker,box))).map(({id})=>id);
 

@@ -23,6 +23,13 @@ function load(selection,all,index){
   }
   assert.fail('Dependency selection did not converge');
 }
+const pick=(rows,options={})=>selectDependencies({item:entry('root','class',{advancement:rows}),index:indexOf(['now','later','choice','feat'].map(id=>entry(id,id==='feat'?'feat':'feature'))),options}).ids.sort();
+test('a level limit leaves out what the planner skips',()=>{
+  const rows=[row('ItemGrant',{items:['now']},{level:1}),row('ItemGrant',{items:['later']},{level:5}),row('ItemChoice',{pool:['choice'],choices:{3:{count:1},7:{count:1}}}),row('AbilityScoreImprovement',{allowFeats:true},{level:4})];
+  assert.deepEqual(pick(rows),['choice','feat','later','now']);
+  assert.deepEqual(pick(rows,{level:1}),['now']);assert.deepEqual(pick(rows,{level:3}),['choice','now']);
+  assert.deepEqual(pick(rows,{level:4}),['choice','feat','now']);
+});
 function canonical(plan){
   return {...plan,choices:plan.choices.map(choice=>({...choice,options:[...choice.options||[]].sort((a,b)=>a.id.localeCompare(b.id))}))};
 }

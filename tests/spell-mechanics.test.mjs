@@ -147,6 +147,19 @@ test('an area ends with its concentration, and the marker is removed once',async
   assert.equal(instant.docs.get('hero').data.concentrationTargets,undefined);
 });
 
+test('token sheets are followed from the open scene, never without one',async()=>{
+  const seen=[],on=(name,handler)=>{const row={name,handler};seen.push(row);return ()=>seen.splice(seen.indexOf(row),1);},controller=new AbortController();
+  let read=0;const updates={subscribe:()=>()=>{}},storage={table:{get:async()=>({value:[{actorId:'monster',tokenId:'enemy'}]}),set:async()=>{}}};
+  const api={events:{on:()=>assert.fail('The table mount has no scene to read tokens from.')},actors:{sheet:async()=>{read++;return {data:{concentrationTargets:[{castId:'x'}],concentration:{active:true,castId:'x'}}};}}};
+  const links=createEffectLinks({api,storage,amend:async()=>{},areas:{}});
+  links.mount({context:{role:'gm'}},updates);await links.idle();assert.equal(read,1);
+  links.mountScene({context:{role:'gm'},api:{events:{on}}});assert.equal(seen.length,0);
+  links.mountScene({context:{role:'gm',sceneId:'scene'},api:{events:{on}},signal:controller.signal});assert.deepEqual(seen.map(row=>row.name),['tokens.changed']);
+  seen[0].handler({tokens:[{id:'enemy',version:1}]});await links.idle();assert.equal(read,1,'The first list is only the starting point.');
+  seen[0].handler({tokens:[{id:'enemy',version:2}]});await links.idle();assert.equal(read,2);
+  controller.abort();assert.equal(seen.length,0);
+});
+
 test('only effects of the ended casting that last with it are removed',()=>{
   const data={effects:[{id:'a',data:{castId:'one',bound:true}},{id:'b',data:{castId:'one'}},{id:'c',data:{castId:'two',bound:true}},{id:'d',data:{}}]};
   assert.equal(endCast(data,'one'),true);assert.deepEqual(data.effects.map(row=>row.id),['b','c','d']);assert.equal(endCast(data,'one'),false);
@@ -202,6 +215,22 @@ test('a handed over action is checked before it is stored',()=>{
   for(const change of [{marks:[7]},{slotLevel:12},{results:{damage:{total:1e9}}},{results:{damage:{total:1,parts:[{amount:1,type:'nonsense'}]}}},{results:{damage:{total:1,parts:[{amount:-5,type:'fire'}]}}},{id:''},{marks:Array(201).fill('token-1')}])
     assert.throws(()=>cleanShared({...good,...change}),{code:'activity_invalid'},JSON.stringify(change).slice(0,80));
   assert.deepEqual(Object.keys(cleanShared({...good,results:{__proto__x:{},'evil':{total:1},use:{used:true,castId:'c'}}}).results),['use']);
+});
+
+test('a player aims at a token whose actor the host hides, and the GM applies it',async()=>{
+  const item=spell('2024','Scorching Ray'),w=world('2024',item),player=w.client({user:'player',gm:false}),gm=w.client();
+  for(const client of [player,gm])client.api.chat={send:async({text})=>({id:'message-1',text})};
+  const read=player.api.tokens.state;
+  player.api.tokens.state=async(...args)=>{const state=structuredClone(await read(...args));for(const token of state.tokens)if(token.id==='enemy')Object.assign(token,{name:'',actorId:null,linkMode:'snapshot'});return state;};
+  const mine=cast(w,player,item),action=await mine.start(),masked={actorId:null,tokenId:'enemy',sceneId:'scene'};
+  await mine.controller.roll(action.id,'attack',{target:masked,options:{index:0}});await mine.controller.roll(action.id,'damage',{target:masked,options:{index:0}});
+  await assert.rejects(mine.controller.roll(action.id,'attack',{target:{actorId:null},options:{index:1}}),{code:'activity_invalid'});
+  await mine.controller.share(action.id,{marks:['enemy'],text:'sent'});
+  const entry=w.docs.get('hero').data.sharedActions[0];assert.deepEqual(entry.results['attack.p0'].target,masked);
+  const theirs=createActivityController(gm);await theirs.adopt(entry,'hero');
+  const before=w.docs.get('monster').data.bars.bar_1.value,target={actorId:'monster',tokenId:'enemy',sceneId:'scene'};
+  await theirs.apply(action.id,target,{index:0,multiplier:1});
+  assert.equal(before-w.docs.get('monster').data.bars.bar_1.value,entry.results['damage.p0'].total);
 });
 
 test('a ray that missed still names its target',async()=>{

@@ -67,9 +67,16 @@ export function createEffectLinks({api,storage,amend,areas,signal}){
   }
   function mount(block,updates){
     role=block.context.role==='gm'?'gm':'player';
-    const releases=[updates.subscribe(payload=>void actors(payload)),api.events.on('tokens.changed',payload=>void moved(payload))];
+    const releases=[updates.subscribe(payload=>void actors(payload))];
     const dispose=()=>{for(const off of releases.splice(0))off?.();};
     block.signal?.addEventListener('abort',dispose,{once:true});void check();return dispose;
   }
-  return {mount,watch,actors,tokens:moved,check,idle:()=>queue};
+  /** Token sheets are followed from the open scene: the host reads tokens by scene. */
+  function mountScene(block){
+    if(!block.context.sceneId)return;
+    tokens=new Map();
+    const dispose=block.api.events.on('tokens.changed',payload=>void moved(payload));
+    block.signal?.addEventListener('abort',dispose,{once:true});return dispose;
+  }
+  return {mount,mountScene,watch,actors,tokens:moved,check,idle:()=>queue};
 }

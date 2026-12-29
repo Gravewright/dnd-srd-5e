@@ -126,6 +126,11 @@
       "type": "string",
       "default": ""
     },
+    "costQuantity": {
+      "type": "number",
+      "minimum": 1,
+      "default": 1
+    },
     "level": {
       "type": "number",
       "default": 0

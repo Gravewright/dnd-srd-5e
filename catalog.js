@@ -31,6 +31,8 @@ function readItems(result,ids){
   return items;
 }
 
+const READS=4;
+
 /** Loaded documents by ID, with the book each one came from. */
 class SourcedCatalog extends Map{
   constructor(documents,index){super(documents);this.source=id=>index.get(id)?.source;}
@@ -52,7 +54,7 @@ export function createCatalog(api,systemId='gravewright.5e-srd',{sources}={}){
     await pending;
   }
   async function prepare(options){
-    if(sources){await sources.refresh();update(sources.state);}else await ensureState();
+    if(sources){await sources.ensure();update(sources.state);}else await ensureState();
     const sourceGeneration=sources?.generation;
     if(sources&&options.operation!=='remove'&&(!options.item?.id||!index.has(options.item.id)))throw Object.assign(Error('source_unavailable'),{code:'source_unavailable'});
     const revision=generation,catalog=new SourcedCatalog(documents,index);
@@ -60,7 +62,7 @@ export function createCatalog(api,systemId='gravewright.5e-srd',{sources}={}){
       const selection=selectDependencies({...options,catalog,index});
       if(sources&&options.operation!=='remove'&&selection.roots.some(root=>!index.has(root.id)))throw Object.assign(Error('source_unavailable'),{code:'source_unavailable'});
       for(const root of selection.roots)catalog.set(root.id,root);
-      if(selection.complete){if(sources)await sources.assertCurrent(sourceGeneration);return catalog;}
+      if(selection.complete){sources?.assertUnchanged(sourceGeneration);return catalog;}
       const jobs=new Map();
       for(const id of selection.ids){
         const entry=index.get(id);if(!entry)continue;
@@ -69,15 +71,17 @@ export function createCatalog(api,systemId='gravewright.5e-srd',{sources}={}){
       }
       // Explicit references outside the visible index stay missing; the planner
       // reports them without ever reading a package through a public asset URL.
-      if(!jobs.size){if(sources)await sources.assertCurrent(sourceGeneration);return catalog;}
-      for(const [packId,ids] of jobs)for(let start=0;start<ids.length;start+=100){
-        const batch=ids.slice(start,start+100),result=await api.compendiums.read({packId,ids:batch});
-        if(sources)await sources.assertCurrent(sourceGeneration);
+      if(!jobs.size){sources?.assertUnchanged(sourceGeneration);return catalog;}
+      const batches=[...jobs].flatMap(([packId,ids])=>Array.from({length:Math.ceil(ids.length/100)},(_,page)=>({packId,ids:ids.slice(page*100,page*100+100)})));
+      const read=async batch=>{
+        const result=await api.compendiums.read(batch);
+        sources?.assertUnchanged(sourceGeneration);
         if(revision!==generation)throw Object.assign(Error('Compendium access changed'),{code:'stale_context'});
-        for(const item of readItems(result,batch)){
+        for(const item of readItems(result,batch.ids)){
           documents.set(item.id,item);catalog.set(item.id,item);
         }
-      }
+      };
+      for(let start=0;start<batches.length;start+=READS)await Promise.all(batches.slice(start,start+READS).map(read));
     }
   }
   return {update,load(options){

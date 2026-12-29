@@ -27,6 +27,8 @@ export function dependencyIndex(packs,systemId='gravewright.5e-srd'){
  *
  * All supplied levels and alternative pools are traversed: a class-level or
  * choice dialog can change its answer without requiring another catalogue read.
+ * `options.level` is the highest level the character can have after the step;
+ * the planner skips every row above it, so its documents are not requested.
  * A legacy index without item types falls back to every unknown-type document
  * for dynamic feat/weapon pools. Names and pack labels never imply edition/type.
  */
@@ -47,6 +49,12 @@ export function selectDependencies({item,draft={},catalog=new Map(),index=new Ma
     const id=reference(value);if(typeof id!=='string'||!id)return;
     if(available.has(id)){queue.push(id);return;}
     if(summaries.has(id))ids.add(id);else unresolved.add(id);
+  };
+  const level=Number(options.level)||20;
+  const beyond=row=>{
+    if(row.level!==null&&row.level!==undefined&&row.level!==''&&Number(row.level)>level)return true;
+    const steps=row.type==='ItemChoice'?Object.keys(row.configuration?.choices||{}).map(Number):[];
+    return steps.length>0&&steps.every(step=>step>level);
   };
   const category=type=>{
     if(categories.has(type))return;categories.add(type);
@@ -69,7 +77,7 @@ export function selectDependencies({item,draft={},catalog=new Map(),index=new Ma
     const document=available.get(id);if(!document||typeof document!=='object')continue;
     const data=document.data||{},rows=Array.isArray(data.advancement)?data.advancement:Object.values(data.advancement||{});
     for(const row of rows){
-      if(!row||typeof row!=='object')continue;const config=row.configuration||{};
+      if(!row||typeof row!=='object'||beyond(row))continue;const config=row.configuration||{};
       if(row.type==='ItemGrant')for(const ref of list(config.items))request(ref);
       else if(row.type==='ItemChoice'){for(const ref of list(config.pool))request(ref);for(const type of openChoiceTypes(config))others(type,summaries.get(id)?.source?.key);}
       else if(row.type==='Subclass'){

@@ -113,11 +113,10 @@ test('manual input accepts a GM array, rejects invalid numbers, and survives met
 });
 
 test('rolled values are required and preserve duplicate allocations without changing the character before confirmation',async()=>{
-  const requests=[],totals=[16,16,13,10,8,7],view=open({rollAbilityScores:async request=>{requests.push(request);return totals[requests.length-1];}});
+  const requests=[],totals=[16,16,13,10,8,7],view=open({rollAbilityScores:async request=>{requests.push(request);return totals;}});
   await tick();view.selectOrigins();method(view,'rolled');
   assert.equal(view.button('builderContinue').disabled,true);
-  await view.button('builderRollAbilities').onclick();assert.equal(requests.length,6);
-  assert.ok(requests.every(request=>request.expression==='4d6kh3'));assert.equal(new Set(requests.map(request=>request.requestId)).size,6);
+  await view.button('builderRollAbilities').onclick();assert.deepEqual(requests.map(({expression,repeat})=>[expression,repeat]),[['4d6kh3',6]]);
   assert.equal(view.button('builderContinue').disabled,false);assert.equal(view.draft.abilities.str.score,10);
   assign(view,[16,16,13,10,8,8]);assert.equal(view.button('builderContinue').disabled,true);
   assign(view,[7,16,13,10,8,16]);assert.equal(view.button('builderContinue').disabled,false);
@@ -132,13 +131,13 @@ test('cancel during ability dice aborts the operation and ignores late results',
   assert.equal(view.button('builderContinue').disabled,true);assert.equal(view.button('builderRollingAbilities').disabled,true);
   await view.button('builderRollingAbilities').onclick();assert.equal(calls,1);
   view.button('cancel').onclick();assert.equal(await view.result,null);assert.equal(request.signal.aborted,true);
-  complete(15);await rolling;assert.equal(calls,1);assert.equal(view.draft.abilities.str.score,10);
+  complete(Array(6).fill(15));await rolling;assert.equal(calls,1);assert.equal(view.draft.abilities.str.score,10);
 });
 
-test('ability dice retry resumes its failed receipt and does not reset completed rolls',async()=>{
-  let calls=0;const requests=[],view=open({rollAbilityScores:async request=>{requests.push(request);if(++calls===3)throw Error('Disconnected');return 14;}});
+test('ability dice retry resumes its failed receipt',async()=>{
+  let calls=0;const requests=[],view=open({rollAbilityScores:async request=>{requests.push(request);if(++calls===1)throw Error('Disconnected');return Array(6).fill(14);}});
   await tick();view.selectOrigins();method(view,'rolled');await view.button('builderRollAbilities').onclick();
   assert.equal(view.button('builderContinue').disabled,true);assert.match(view.window.textContent,/builderAbilityRollError/);
-  await view.button('builderRetry').onclick();assert.equal(requests.length,7);assert.equal(requests[2].requestId,requests[3].requestId);
+  await view.button('builderRetry').onclick();assert.equal(requests.length,2);assert.equal(requests[0].requestId,requests[1].requestId);
   assert.equal(view.button('builderContinue').disabled,false);await view.submit();view.button('cancel').onclick();assert.equal(await view.result,null);
 });

@@ -117,13 +117,15 @@ def roll_damage(window):
 
 def hand_over(page, gm, window):
     """The player sends the rolled action; the GM opens it from the chat line."""
-    before = gm.locator('[data-gw5-shared]').count()
+    # An action the GM already opened becomes Continue action, so counting buttons would miss the new one.
+    last = max(map(int, gm.locator('#chat-panel article[data-message-id]').evaluate_all('rows=>rows.map(row=>row.dataset.messageId)')), default=0)
+    sent = gm.locator('#chat-panel article[data-message-id]').filter(has=gm.locator('[data-gw5-shared]')).last
     press(window, '[data-gw5-share]')
     window.locator('.gw5-close').click()
-    expect(gm.locator('[data-gw5-shared]')).to_have_count(before + 1, timeout=20000)
+    until(gm, '''last=>[...document.querySelectorAll('#chat-panel article[data-message-id]')].some(row=>Number(row.dataset.messageId)>last&&row.querySelector('[data-gw5-shared]'))''', last)
     if not gm.locator('#chat-panel').is_visible():
         gm.locator('[data-panel=chat]').click()
-    gm.locator('[data-gw5-shared]').last.click()
+    sent.locator('[data-gw5-shared]').click()
     received = gm.locator('.gw5-activity-modal').last
     expect(received.locator('.gw5-activity-targets')).to_be_visible(timeout=20000)
     settle(received)

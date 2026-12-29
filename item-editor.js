@@ -36,8 +36,8 @@ export function itemEditor(env){
   const groups={
     weapon:[['itemCombat',['sheet.category','sheet.attack_type','sheet.damage','sheet.damage_type','sheet.versatile','sheet.range','sheet.attack_ability','sheet.proficient','sheet.attack_bonus','sheet.damage_bonus']],['dnd5e.ui.propriedades',all.filter(node=>node.path?.startsWith('sheet.props.')),'gw5-item-properties'],['itemPhysical',['sheet.weight','sheet.cost','sheet.requiresAttunement','sheet.magicBonus']]],
     armor:[['itemDefense',['sheet.armor_type','sheet.base_ac','sheet.add_dex','sheet.max_dex','sheet.str_req','sheet.stealth_disadvantage']],['itemPhysical',['sheet.weight','sheet.cost','sheet.requiresAttunement','sheet.magicBonus']]],
-    equipment:[['itemPhysical',['sheet.category','sheet.quantity','sheet.weight','sheet.cost','sheet.requiresAttunement','sheet.magicBonus']]],
-    consumable:[['itemConsumable',['sheet.subtype','sheet.quantity','sheet.uses','sheet.weight','sheet.cost','sheet.requiresAttunement','sheet.magicBonus']]],
+    equipment:[['itemPhysical',['sheet.category','sheet.quantity','sheet.weight','sheet.cost','sheet.costQuantity','sheet.requiresAttunement','sheet.magicBonus']]],
+    consumable:[['itemConsumable',['sheet.subtype','sheet.quantity','sheet.uses','sheet.weight','sheet.cost','sheet.costQuantity','sheet.requiresAttunement','sheet.magicBonus']]],
     spell:[['dnd5e.ui.conjuracao',['sheet.level','sheet.school','sheet.casting_time','sheet.range','sheet.duration','sheet.classes']],['itemSpellResolution',['sheet.resolution','sheet.damage','sheet.healingFormula','sheet.spell_ability','sheet.concentration','sheet.ritual']],['dnd5e.ui.componentes',['sheet.components.v','sheet.components.s','sheet.components.m','sheet.materials'],'gw5-item-properties']],
     effect:[['itemEffectSetup',['sheet.category','sheet.duration.type','sheet.duration.value','sheet.duration.expires','sheet.concentration']]],
     feat:[['itemRequirements',['sheet.prerequisite']]],

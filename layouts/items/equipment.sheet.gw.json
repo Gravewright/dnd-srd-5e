@@ -40,6 +40,11 @@
             "type": "textField",
             "path": "sheet.cost",
             "labelKey": "dnd5e.ui.custo"
+          },
+          {
+            "type": "numberField",
+            "path": "sheet.costQuantity",
+            "labelKey": "costQuantity"
           }
         ]
       },
