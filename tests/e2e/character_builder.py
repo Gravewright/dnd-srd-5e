@@ -54,6 +54,7 @@ def main():
 
         def start_create():
             sheet.locator('[data-gw5-character-action=create]').click()
+            page.locator('[data-gw5-creation=guided]').click()
             expect(builder.locator('select[name=builderSpecies]')).to_be_visible()
             values = builder.locator('[data-ability-score]').evaluate_all('(nodes)=>nodes.map(node=>Number(node.value))')
             assert sorted(values) == [8, 10, 12, 13, 14, 15]
@@ -215,6 +216,7 @@ def main():
                     entry.locator('[data-close]').click()
                 open_actor(locale_actor)
                 sheet.locator('[data-gw5-character-action=create]').click()
+                page.locator('[data-gw5-creation=guided]').click()
                 expect(builder.locator('select[name=builderSpecies]')).to_be_visible()
                 expect(builder.locator('.gw5-builder-form')).to_contain_text(labels['builderSpecies'])
                 expect(builder.locator('.gw5-builder-form')).to_contain_text(labels['builderBackground'])

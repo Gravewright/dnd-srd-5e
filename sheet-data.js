@@ -1,5 +1,5 @@
 import {matchesEdition} from './edition.js';
-import {tracksUses,ABILITIES,DAMAGE_TYPES,numeric,mod,get,armorState,effectiveAbilityScore,mechanicalTraits,modifiers,modifierValue,skillAbility,skillModifier,spellFormula,spellRollKind,spellSaveDC,weaponBonuses,rollFormula,rollContext,conditionalArmorChanges} from './rules.js';
+import {tracksUses,ABILITIES,DAMAGE_TYPES,numeric,mod,get,armorState,effectiveAbilityScore,mechanicalTraits,modifiers,modifierValue,skillAbility,skillModifier,skillRank,skillProficiency,untrainedCheckBonus,spellFormula,spellRollKind,spellSaveDC,weaponBonuses,rollFormula,rollContext,conditionalArmorChanges} from './rules.js';
 
 // Pure data behind the character sheet: where an entry belongs, what its row shows and where each number comes from.
 export const ITEM_LISTS=['weapons','spells','features','inventory','equipment'];
@@ -140,14 +140,14 @@ export function spellSources(d,target='spell.attack',ability=d.spell?.ability||'
   return kept([...(target==='spell.dc'?[line(8,'sheet.baseValue')]:[]),line(get(d,`abilities.${ability}.mod`,0),abilityKey(ability)),line(d.prof,'proficiency'),...changed(d,target)]);
 }
 export function skillSources(d,skill){
-  const ability=skillAbility(d,skill),trained=get(d,`skills.${skill}.expert`,false)?2:get(d,`skills.${skill}.prof`,false)?1:0;
-  return balance(kept([line(get(d,`abilities.${ability}.mod`,0),abilityKey(ability)),line(numeric(d.prof)*trained,trained===2?'expert':'proficiency'),line(get(d,`skills.${skill}.adjustment`,0),'sheet.otherSources'),...changed(d,['roll.check',`roll.skill.${skill}`])]),get(d,`skills.${skill}.bonus`,skillModifier(d,skill)));
+  const ability=skillAbility(d,skill),rank=skillRank(d,skill);
+  return balance(kept([line(get(d,`abilities.${ability}.mod`,0),abilityKey(ability)),line(skillProficiency(d,skill),rank==='expert'?'expert':rank==='half'?'halfProficient':'proficiency'),line(get(d,`skills.${skill}.adjustment`,0),'sheet.otherSources'),...changed(d,['roll.check',`roll.skill.${skill}`])]),get(d,`skills.${skill}.bonus`,skillModifier(d,skill)));
 }
 export function saveSources(d,ability){
   return balance(kept([line(get(d,`abilities.${ability}.mod`,0),abilityKey(ability)),line(get(d,`saves.${ability}.prof`,false)?d.prof:0,'proficiency'),...changed(d,['roll.save',`roll.save.${ability}`])]),get(d,`saves.${ability}.bonus`,0));
 }
 export function initiativeSources(d){
-  return balance(kept([line(get(d,'abilities.dex.mod',0),abilityKey('dex')),line(d.init_misc,'sheet.otherSources'),line(d.rulesEdition==='2024'?-numeric(d.exhaustion)*2:0,'exhaustion'),...changed(d,['roll.check','roll.initiative'])]),d.initBonus);
+  return balance(kept([line(get(d,'abilities.dex.mod',0),abilityKey('dex')),line(untrainedCheckBonus(d),'halfProficient'),line(d.init_misc,'sheet.otherSources'),line(d.rulesEdition==='2024'?-numeric(d.exhaustion)*2:0,'exhaustion'),...changed(d,['roll.check','roll.initiative'])]),d.initBonus);
 }
 
 export function passiveSkill(d,skill){

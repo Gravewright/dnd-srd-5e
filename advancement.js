@@ -2,13 +2,11 @@
 import {ABILITIES,SKILLS,get,set,mod,effectiveAbilityScore,evaluateUsesProfile} from './rules.js';
 import {matchesEdition} from './edition.js';
 import {fitsOpenChoice,openChoiceTypes} from './content-sources.js';
+import {STANDARD_LANGUAGES,EXOTIC_LANGUAGES,TOOLS,INSTRUMENTS,GAMES} from './choices.js';
 
 const COLLECTIONS={weapon:'weapons',armor:'inventory',equipment:'inventory',consumable:'inventory',spell:'spells',feat:'features',feature:'features',race:'features',background:'features',class:'features',effect:'effects'};
 const ARMOR={lgt:'light',med:'medium',hvy:'heavy',shl:'shield',light:'light',medium:'medium',heavy:'heavy',shield:'shield'};
 const SKILL_ALIASES={acr:'acrobatics',ani:'animal_handling',arc:'arcana',ath:'athletics',dec:'deception',his:'history',ins:'insight',itm:'intimidation',inv:'investigation',med:'medicine',nat:'nature',prc:'perception',prf:'performance',per:'persuasion',rel:'religion',slt:'sleight_of_hand',ste:'stealth',sur:'survival'};
-const STANDARD_LANGUAGES=['common','dwarvish','elvish','giant','gnomish','goblin','halfling','orc'];
-const EXOTIC_LANGUAGES=['abyssal','celestial','draconic','deep','infernal','primordial','sylvan','undercommon'];
-const TOOLS=['alchemist','brewer','calligrapher','carpenter','cartographer','cobbler','cook','glassblower','jeweler','leatherworker','mason','painter','potter','smith','tinker','weaver','woodcarver','disg','forg','herb','navg','pois','thief'];
 // SRD Spellcaster spell slots. Index 0 is a non-spellcasting character.
 const SPELL_SLOTS=[[],[2],[3],[4,2],[4,3],[4,3,2],[4,3,3],[4,3,3,1],[4,3,3,2],[4,3,3,3,1],[4,3,3,3,2],[4,3,3,3,2,1],[4,3,3,3,2,1],[4,3,3,3,2,1,1],[4,3,3,3,2,1,1],[4,3,3,3,2,1,1,1],[4,3,3,3,2,1,1,1],[4,3,3,3,2,1,1,1,1],[4,3,3,3,3,1,1,1,1],[4,3,3,3,3,2,1,1,1],[4,3,3,3,3,2,2,1,1]];
 const BLOCKED=new Set(['__proto__','constructor','prototype']);
@@ -130,8 +128,7 @@ function expandTraits(pool,edition,catalog){
       const values=value.includes(':standard:')?standard:value.includes(':exotic:')?EXOTIC_LANGUAGES:[...standard,...EXOTIC_LANGUAGES];
       result.push(...values.map(id=>'languages:'+id));
     }else if(prefix==='tool'){
-      const instruments=['bagpipes','drum','dulcimer','flute','horn','lute','lyre','panflute','shawm','viol'],games=['dice','dragonchess','card','threeDragonAnte'];
-      const values=value.includes(':art:')?TOOLS.slice(0,17):value.includes(':music:')?instruments:value.includes(':game:')?games:[...TOOLS,...instruments,...games];result.push(...values.map(id=>'tool:'+id));
+      const values=value.includes(':art:')?TOOLS.slice(0,17):value.includes(':music:')?INSTRUMENTS:value.includes(':game:')?GAMES:[...TOOLS,...INSTRUMENTS,...GAMES];result.push(...values.map(id=>'tool:'+id));
     }else if(prefix==='weapon'){
       const weapons=[...(catalog instanceof Map?catalog.values():Object.values(catalog||{}))].filter(item=>item.type==='weapon'&&item.data?.baseWeapon&&matchesEdition(item.data,edition));
       const group=value.includes(':sim:')||value.includes(':simple:')?'simple':value.includes(':mar:')||value.includes(':martial:')?'martial':null;
@@ -318,7 +315,7 @@ export function planAdvancement(draft,item,catalog,answers={},options={}){
           const pool=expandTraits(choice.pool,edition,catalog).filter(value=>eligibleTrait(value,mode));
           const count=Math.max(0,int(choice.count,1));
           if(pool.length<count&&choices.length)continue; // Resolve prerequisite proficiencies before dependent expertise.
-          for(const selected of select(`${key}:choice:${i}`,'Trait',title,pool.map(id=>({id,label:label(id)})),count))trait(source,`${rowId}:choice:${i}:${selected}`,selected,mode,owned);
+          for(const selected of select(`${key}:choice:${i}`,'Trait',title,pool.map(id=>({id,label:label(id)})),Math.min(count,pool.length)))trait(source,`${rowId}:choice:${i}:${selected}`,selected,mode,owned);
         }
       }else if(row.type==='Size'){
         const sizes=unique(list(config.sizes).map(size=>({sm:'small',med:'medium',lg:'large'}[size]||size))).filter(size=>['tiny','small','medium','large','huge','gargantuan'].includes(size));

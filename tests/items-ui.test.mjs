@@ -8,7 +8,7 @@ const locales=['en','pt-BR','es'];
 
 test('descriptive item options use translated labels while ability links and mechanical tiers retain their order',()=>{
   const visit=(node,result=[])=>{
-    if(node.type==='selectField')result.push(node);
+    if(node.type==='selectField'&&node.options)result.push(node);
     for(const child of node.children||[])visit(child,result);
     return result;
   };

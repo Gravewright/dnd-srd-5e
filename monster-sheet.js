@@ -170,13 +170,13 @@ export function createMonsterSheet(env){
     const shown=Object.keys(SKILLS).filter(skill=>edit||trained(skill)).sort((a,b)=>collator.compare(skillName(a),skillName(b)));if(!shown.length)return null;
     const box=el('section','gw5-skill-list');box.append(el('h3','',t('dnd5e.ui.pericias')));
     for(const skill of shown){
-      const path=`sheet.skills.${skill}`,bonus=signed(get(d(),`skills.${skill}.bonus`,0)),prof=!!get(d(),`skills.${skill}.prof`,false),expert=!!get(d(),`skills.${skill}.expert`,false);
+      const path=`sheet.skills.${skill}`,bonus=signed(get(d(),`skills.${skill}.bonus`,0));
       const node=control(`gw5-skill-row gw5-trained${trained(skill)?'':' gw5-off'}`,`${skillName(skill)} ${bonus}`,()=>roll(`roll.skill.${skill}`),{disabled:!can(),key:`skill-${skill}`});node.removeAttribute('title');node.dataset.gw5Skill=skill;
       node.append(el('span','',skillName(skill)),el('b','',bonus));lists.sources(node,()=>skillSources(d(),skill));
       if(!edit){box.append(node);continue;}
-      const line=el('div','gw5-skill-edit'),toggle=(key,label,value)=>control('gw5-dot',`${t(label)} · ${skillName(skill)}`,()=>write(`${path}.${key}`,!value),{pressed:value,disabled:!can(),key:`${key}-${skill}`});
+      const line=el('div','gw5-skill-edit');
       const ability=choose(t('skillAbility',{skill:skillName(skill)}),ABILITIES.map(id=>[id,t(ABBR[id])]),skillAbility(d(),skill),value=>write(`${path}.ability`,value),`ability-${skill}`);ability.dataset.gw5Path=`${path}.ability`;
-      line.append(toggle('prof','proficient',prof),toggle('expert','expert',expert),node,ability);box.append(line);
+      line.append(parts.rankControl(skill,skillName(skill),['none','trained','expert']),node,ability);box.append(line);
     }
     return box;
   }

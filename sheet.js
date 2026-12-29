@@ -1,5 +1,5 @@
 import {selectedEdition,matchesEdition,requireEdition} from './edition.js';
-import {ABILITIES,skillAbility,derive,defaults,get,set,edit,numeric,signed,damage,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,spellRollKind,automaticFailure,legendaryUses,damageTraits} from './rules.js';
+import {ABILITIES,skillAbility,derive,defaults,get,set,edit,numeric,signed,mod,effectiveAbilityScore,damage,deathSave,concentrationSave,effectiveSpeed,rollFormula,rollContext,spellRollKind,automaticFailure,legendaryUses,damageTraits} from './rules.js';
 import {rollResult,rollOutcome,heroicDice,heroicReroll} from './automation.js';
 import {createAutomationUI} from './automation-ui.js';
 import {openEffectPresets} from './effect-presets-ui.js';
@@ -10,7 +10,8 @@ import {createMonsterSheet} from './monster-sheet.js';
 import {chooseAdvancement} from './advancement-ui.js';
 import {removeAdvancement} from './advancement.js';
 import {createSheetRefresh} from './sheet-updates.js';
-import {isCharacterFieldEditable,canRemoveCharacterItem} from './character-policy.js';
+import {isCharacterFieldEditable,isCharacterManualField,canRemoveCharacterItem,canEditCharacterItem} from './character-policy.js';
+import {openCreationStart} from './creation-start.js';
 import {openCharacterBuilder,openLevelUp} from './character-builder-ui.js';
 
 const ABILITY_LABELS={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
@@ -37,7 +38,8 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   let view=initialView??(isItem ? await api.items.get(context.itemId) : await api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{}));
   if(signal.aborted)return;
   const type=view.type || context.actorType, schema=system.schemas[isItem?'item':type];
-  const compendiumOnly=!isItem&&type==='character';
+  const compendiumOnly=!isItem&&type==='character',editableCopies=new WeakSet();
+  const writable=path=>!compendiumOnly||isCharacterFieldEditable(path)||player?.editing===true&&isCharacterManualField(path,draft);
   const layout=system.layouts[isItem?`items/${type}`:type];
   if(!layout || !schema)throw Error(t('unsupported'));
   let setting=await storage.table.get('rules'), edition=selectedEdition(setting?.value);
@@ -63,10 +65,12 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   const dropError=e=>{if(signal.aborted)return;notice.textContent=t(e.code?.startsWith('source_')?`characterSources.${e.code}`:e.code==='use_level_up'?'character.useLevelUp':e.code==='attunementLimit'?'attunementLimit':e.code==='unsupported_item'?'itemDropUnsupported':'itemDropError');notice.hidden=false;};
   function mark(){ changes++;status('waiting');clearTimeout(timer);timer=setTimeout(()=>void flush().catch(error),450); }
   function changed(path,value,options={}) {
-    if(!editionAvailable||path==='sheet.rulesEdition'||!view.canEdit||builderBusy||compendiumOnly&&!options.internal&&!isCharacterFieldEditable(path))return;
+    if(!editionAvailable||path==='sheet.rulesEdition'||!view.canEdit||builderBusy||!options.internal&&!writable(path))return;
     if(path==='core.name')name=String(value);else if(isItem){set(draft,path,value);if(['sheet.damage','sheet.healingFormula'].includes(path))delete draft.formulaProfile;if(path.startsWith('sheet.duration.')&&draft.duration){delete draft.duration.remaining;}}else edit(draft,path,value);
     if(!isItem&&path==='sheet.acMode')draft.acModeExplicit=true;
-    if(!isItem&&path.startsWith('sheet.skills.')){if(path.endsWith('.prof')&&!value)set(draft,path.replace(/\.prof$/,'.expert'),false);if(path.endsWith('.expert')&&value)set(draft,path.replace(/\.expert$/,'.prof'),true);}
+    // Someone copying a character types the maximum as it is; Constitution typed later does not add to it.
+    if(compendiumOnly&&path==='sheet.abilities.con.score'&&!Object.values(draft.advancementLedger?.parents||{}).some(parent=>parent.type==='class'))draft.hpConModifier=mod(effectiveAbilityScore(draft,'con'));
+    if(!isItem&&path.startsWith('sheet.skills.')){if(path.endsWith('.prof')&&!value)set(draft,path.replace(/\.prof$/,'.expert'),false);if(path.endsWith('.expert')&&value)set(draft,path.replace(/\.expert$/,'.prof'),true);if(/\.(?:prof|expert)$/.test(path)&&value)set(draft,path.replace(/\.\w+$/,'.half'),false);}
     if(!isItem)draft=derive(draft,type,schema,edition);
     mark();updateComputed();
   }
@@ -140,20 +144,20 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   function field(node, owner=draft, callback=changed) {
     if(owner===draft&&!isItem&&node.path==='sheet.level'&&Object.values(draft.advancementLedger?.parents||{}).some(parent=>parent.type==='class'))node={...node,type:'readonlyField'};
     const path=node.path, label=t(node.labelKey||'name'), wrap=element(doc,'label','gw5-field',label);
-    let value=path==='core.name'?name:get(owner,path,node.type==='numberField'?0:'');
+    let value=path==='core.name'?name:get(owner,path,node.type==='numberField'?node.default??0:'');
     if(node.type==='readonlyField') {
       const out=element(doc,'output','',String(value));out.dataset.gw5Computed=path;wrap.append(out);return wrap;
     }
     const input=element(doc,node.type==='selectField'?'select':node.type==='textArea'?'textarea':'input');
     input.dataset.gw5Path=path;input.setAttribute('aria-label',label);input.title=label;
     if(node.type==='selectField') {
-      for(const choice of node.options||[]) {const option=element(doc,'option','',t(choice.labelKey||choice.label));option.value=String(choice.value);input.append(option);}
+      for(const choice of node.options||[]) {const option=element(doc,'option','',choice.text??t(choice.labelKey||choice.label));option.value=String(choice.value);input.append(option);}
       if(value!=='' && ![...input.options].some(o=>o.value===String(value))){const option=element(doc,'option','',String(value));option.value=String(value);input.append(option);}
     } else if(node.type==='numberField') {input.type='number';input.step='any';input.min='-1000000';input.max='1000000';}
     else if(node.type==='checkboxField')input.type='checkbox';else if(node.type!=='textArea')input.type='text';
     if(input.type==='checkbox')input.checked=!!value;else input.value=String(value);
     if(node.type==='textArea'){input.rows=3;input.maxLength=10000;}else if(input.type==='text')input.maxLength=1000;
-    const locked=compendiumOnly&&(owner!==draft||!isCharacterFieldEditable(path));
+    const locked=owner!==draft?compendiumOnly&&!editableCopies.has(owner):!writable(path);
     input.disabled=!view.canEdit||locked;
     if(locked){wrap.classList.add('gw5-field--compendium');input.title=t('character.compendiumField');}
     if(input.type==='checkbox'){wrap.classList.add('gw5-checkbox');wrap.title=label;}
@@ -326,14 +330,15 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     const box=element(doc,'div','gw5-resource');
     box.append(element(doc,'strong','',t(node.labelKey)),field({type:'numberField',path:node.valuePath,labelKey:'current'},owner,callback),element(doc,'span','','/'),field({type:'numberField',path:node.maxPath,labelKey:'maximum'},owner,callback));return box;
   }
-  async function editEmbedded(entry,commit,onClose=render) {
+  async function editEmbedded(entry,commit,{onClose=render,editable=view.canEdit&&!compendiumOnly}={}) {
     const d=managedModal(entry.name),form=element(doc,'form','gw5-modal-body');d.classList.add('gw5-embedded-editor');d.append(form);
     let copy=defaults(system.schemas.item,entry.data),copyName=entry.name;
+    if(editable)editableCopies.add(copy);
     if(entry.data?.trained===undefined)delete copy.trained;
     if(entry.type==='effect'&&!copy.duration)copy.duration={type:'permanent',value:0};
-    const embeddedChanged=(path,value)=>{if(!view.canEdit||compendiumOnly)return;if(path==='core.name')copyName=String(value);else {set(copy,path,value);if(['sheet.damage','sheet.healingFormula'].includes(path))delete copy.formulaProfile;if(path.startsWith('sheet.duration.')&&copy.duration)delete copy.duration.remaining;}commit({...entry,...(path.startsWith('sheet.duration.')?{duration:undefined}:{}),name:copyName,data:structuredClone(copy)},path,value);};
+    const embeddedChanged=(path,value)=>{if(!view.canEdit||!editable)return;if(path==='core.name')copyName=String(value);else {set(copy,path,value);if(['sheet.damage','sheet.healingFormula'].includes(path))delete copy.formulaProfile;if(path.startsWith('sheet.duration.')&&copy.duration)delete copy.duration.remaining;}commit({...entry,...(path.startsWith('sheet.duration.')?{duration:undefined}:{}),name:copyName,data:structuredClone(copy)},path,value);};
     const embeddedLayout=system.layouts[`items/${entry.type}`];
-    if(embeddedLayout){const editor=itemEditor({doc,t,canEdit:view.canEdit&&!compendiumOnly,locale:api.i18n.locale,layout:embeddedLayout,type:entry.type,field,button,modifiers,resource:node=>resource(node,copy,embeddedChanged),changed:embeddedChanged,data:()=>copy,name:()=>copyName,edition:()=>edition});editor.classList.add('gw5-sheet');form.append(editor);}else form.append(field({type:'textArea',path:'sheet.description',labelKey:'description'},copy,embeddedChanged));
+    if(embeddedLayout){const editor=itemEditor({doc,t,canEdit:editable,locale:api.i18n.locale,layout:embeddedLayout,type:entry.type,field,button,modifiers,resource:node=>resource(node,copy,embeddedChanged),changed:embeddedChanged,data:()=>copy,name:()=>copyName,edition:()=>edition});editor.classList.add('gw5-sheet');form.append(editor);}else form.append(field({type:'textArea',path:'sheet.description',labelKey:'description'},copy,embeddedChanged));
     const footer=element(doc,'footer','gw5-footer');footer.append(saveIndicator(),button(t('done'),async()=>{await flush();d.close();}));form.append(footer);
     d.addEventListener('close',()=>onClose(),{once:true});
     form.onsubmit=event=>event.preventDefault();
@@ -345,12 +350,12 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       const list=structuredClone(get(draft,path,[])),item=list.find(row=>row.id===id);if(!item)return;
       if(field==='core.name')item.name=String(value);else{item.data=structuredClone(updated.data);if(field.startsWith('sheet.duration.'))delete item.duration;}
       changed(path,list,{internal:true});
-    });
+    },{editable:view.canEdit&&(!compendiumOnly||canEditCharacterItem(draft,path,id))});
   }
   function modifiers(node,owner=()=>draft,callback=changed) {
     const box=element(doc,'div','gw5-list');let rows=get(owner(),node.path,[]);if(!Array.isArray(rows))rows=[];
     const targets=(node.targets||[]).filter(x=>x.id!=='damage.self');
-    if(compendiumOnly){
+    if(compendiumOnly&&!editableCopies.has(owner())){
       for(const entry of rows){const target=targets.find(candidate=>candidate.id===entry.target);box.append(element(doc,'p','',`${target?t(target.labelKey):entry.target} · ${entry.operation} · ${entry.value}`));}
       return box;
     }
@@ -449,6 +454,11 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     builderBusy=true;shell.inert=true;
     try{
       await refreshEdition();if(!editionAvailable)return;await flush();
+      if(mode==='create'){
+        await system.characterSources.refresh();if(signal.aborted)return;
+        const start=await openCreationStart({doc,t,modal:managedModal,snapshot:system.characterSources.snapshot,signal});if(!start||signal.aborted)return;
+        if(start==='manual'){player.editing=true;player.tab='main';render();return;}
+      }
       const before=JSON.stringify(draft),version=view.version,sheetVersion=view.sheetVersion;
       const launch=mode==='create'?openCharacterBuilder:openLevelUp;
       const plan=await launch({doc,t,modal:managedModal,draft:structuredClone(draft),edition,type,role:context.role,canEdit:view.canEdit,signal,sources:system.characterSources,catalog:system.characterSources.catalog,rollHitPoints,rollAbilityScores,onOpen:registerAdvancement,normalize:data=>derive(data,type,schema,edition)});
@@ -511,21 +521,23 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         if(signal.aborted)return;
         let item;
         if(compendiumOnly){
-          const raw=transfer.getData('application/x-gravewright-compendium');
-          const ref=raw?JSON.parse(raw):null;
-          if(!ref||ref.campaign!==context.tableId||ref.kind!=='item'||typeof ref.id!=='string'||typeof ref.packId!=='string')throw Object.assign(Error('unsupported_item'),{code:'unsupported_item'});
+          const raw=transfer.getData('application/x-gravewright-compendium'),own=transfer.getData('application/x-gravewright-item');
+          const ref=raw||own?JSON.parse(raw||own):null;
+          if(!ref||typeof ref.id!=='string'||(raw?ref.campaign!==context.tableId||ref.kind!=='item'||typeof ref.packId!=='string':ref.tableId!==context.tableId))throw Object.assign(Error('unsupported_item'),{code:'unsupported_item'});
           await system.characterSources.refresh();
-          item={...await system.characterSources.read(ref,{edition}),canOpen:true,canEdit:false};
+          item=raw?{...await system.characterSources.read(ref,{edition}),canOpen:true,canEdit:false}:await system.characterSources.tableItem(ref.id);
         }else item=await droppedItem(transfer,{api,context,accepts:item=>!signal.aborted&&!!destination(item),t});
         if(signal.aborted)return;
         const sourceGeneration=compendiumOnly?system.characterSources.generation:undefined;
         const target=destination(item);
         if(!target||!item.canOpen)throw Object.assign(Error(t('itemDropUnsupported')),{code:'unsupported_item'});
-        if(compendiumOnly&&item.type==='class'&&!item.data?.isSubclass&&!item.data?.subclass&&item.data?.classType!=='subclass'&&Object.values(draft.advancementLedger?.parents||{}).some(parent=>parent.type==='class'))throw Object.assign(Error('use_level_up'),{code:'use_level_up'});
+        // Dropping a table item again brings what its author changed since, with the choices already made.
+        const known=item.origin==='table'?Object.values(draft.advancementLedger?.parents||{}).find(parent=>parent.source===item.id):null;
+        if(compendiumOnly&&!known&&item.type==='class'&&!item.data?.isSubclass&&!item.data?.subclass&&item.data?.classType!=='subclass'&&Object.values(draft.advancementLedger?.parents||{}).some(parent=>parent.type==='class'))throw Object.assign(Error('use_level_up'),{code:'use_level_up'});
         let entry;
         if(type==='character'&&requiresAdvancement(item)){
           notice.textContent=t('advancementLoading');notice.hidden=false;
-          const catalog=await system.characterSources.catalog({draft,item,operation:'drop'}),plan=await chooseAdvancement({doc,t,rollHitPoints,modal:managedModal,draft:structuredClone(draft),item,catalog,options:{type,edition,role:context.role,classLevel:1,promptLevel:false,onOpen:registerAdvancement},signal});
+          const catalog=await system.characterSources.catalog({draft,item,operation:'drop'}),plan=await chooseAdvancement({doc,t,rollHitPoints,modal:managedModal,draft:structuredClone(draft),item,catalog,options:{type,edition,role:context.role,classLevel:1,promptLevel:false,...known?{parentId:known.id,classLevel:known.classLevel,primaryClass:known.primaryClass,resync:true,update:true}:{},onOpen:registerAdvancement},signal});
           notice.hidden=true;
           if(!plan||signal.aborted)return;
           await system.characterSources.assertCurrent(sourceGeneration);

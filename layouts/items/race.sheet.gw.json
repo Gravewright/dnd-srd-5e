@@ -55,16 +55,72 @@
             "labelKey": "dnd5e.ui.deslocamento"
           },
           {
-            "type": "textField",
+            "type": "numberField",
+            "path": "sheet.movement.fly",
+            "labelKey": "movementFly"
+          },
+          {
+            "type": "numberField",
+            "path": "sheet.movement.swim",
+            "labelKey": "movementSwim"
+          },
+          {
+            "type": "numberField",
+            "path": "sheet.movement.climb",
+            "labelKey": "movementClimb"
+          },
+          {
+            "type": "numberField",
+            "path": "sheet.movement.burrow",
+            "labelKey": "movementBurrow"
+          },
+          {
+            "type": "numberField",
+            "path": "sheet.senses.darkvision",
+            "labelKey": "senseDarkvision"
+          },
+          {
+            "type": "choiceField",
             "path": "sheet.languages",
+            "choices": "languages",
             "labelKey": "dnd5e.ui.idiomas"
+          },
+          {
+            "type": "numberField",
+            "path": "sheet.language_count",
+            "labelKey": "languageCount"
+          },
+          {
+            "type": "choiceField",
+            "path": "sheet.skill_proficiencies",
+            "choices": "skills",
+            "labelKey": "dnd5e.ui.proficiencias.em.pericias"
+          },
+          {
+            "type": "choiceField",
+            "path": "sheet.damage_resistances",
+            "choices": "damage",
+            "labelKey": "resistances"
           }
         ]
       },
       {
+        "type": "abilityField",
+        "path": "sheet.ability_bonuses",
+        "labelKey": "dnd5e.ui.aumento.de.atributos",
+        "edition": "2014"
+      },
+      {
+        "type": "numberField",
+        "path": "sheet.ability_points",
+        "labelKey": "abilityPoints",
+        "edition": "2014"
+      },
+      {
         "type": "textField",
         "path": "sheet.asi",
-        "labelKey": "dnd5e.ui.aumento.de.atributos"
+        "labelKey": "dnd5e.ui.aumento.de.atributos",
+        "legacy": true
       },
       {
         "type": "textField",

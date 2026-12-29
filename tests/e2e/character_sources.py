@@ -16,6 +16,7 @@ from i18n import CATALOGS, MODULE, native, set_language
 SYSTEM = 'gravewright.5e-srd'
 SRD_EDITIONS = dict(re.findall(r"'(native:[a-f0-9-]+)':'(2014|2024)'", (MODULE / 'content-sources.js').read_text()))
 SRD_IDS = list(SRD_EDITIONS)
+TABLE_ITEMS = 'table-items'
 
 
 def enter(browser, seed, role='gm'):
@@ -96,7 +97,7 @@ def main():
         ready(page)
         modal = settings(page)
         selected = modal.locator('[data-character-source]:checked').evaluate_all('nodes=>nodes.map(node=>node.dataset.characterSource)')
-        assert selected and set(selected).issubset(SRD_IDS), 'Default sources must be public SRD only'
+        assert TABLE_ITEMS in selected and set(selected) - {TABLE_ITEMS} <= set(SRD_IDS) and len(selected) > 1, 'Default sources are the public SRD and the items of the table'
         expect(modal.locator(f'[data-character-source="{fixture["pack"]}"]')).not_to_be_checked()
         report['startingSrdCount'] = len(selected)
         select_sources(modal, [])
@@ -190,7 +191,7 @@ def main():
             # Mask operator source names while preserving their layout. Only
             # public SRD and this test's synthetic source remain legible.
             masks = [row.locator('span') for row in modal.locator('.gw5-character-source-packs > label').all()
-                     if row.locator('input').get_attribute('data-character-source') not in [*SRD_IDS, fixture['pack']]]
+                     if row.locator('input').get_attribute('data-character-source') not in [*SRD_IDS, TABLE_ITEMS, fixture['pack']]]
             modal.screenshot(path=str(args.output / f'{language}-sources.png'), mask=masks)
             close_settings(modal)
             report['locales'].append(language)

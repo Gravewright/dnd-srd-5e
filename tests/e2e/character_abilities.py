@@ -68,6 +68,7 @@ def main():
 
         def start_create():
             sheet.locator('[data-gw5-character-action=create]').click()
+            page.locator('[data-gw5-creation=guided]').click()
             expect(method).to_be_visible()
             for key, name in [('builderSpecies', 'Human'), ('builderBackground', 'Acolyte'), ('builderClass', 'Fighter')]:
                 select = builder.locator(f'select[name={key}]')
@@ -202,11 +203,12 @@ def main():
             expect(builder.get_by_role('button', name=messages['builderRerollAbilities'], exact=True)).to_be_enabled()
             rolled = values()
             assert len(rolled) == 6 and all(isinstance(score, int) and 3 <= score <= 18 for score in rolled), rolled
-            assert len(dice_calls) == 6, dice_calls
-            request_ids = [call['request'].get('requestId') for call in dice_calls]
-            assert all(request_ids) and len(set(request_ids)) == 6, request_ids
-            assert all(call['status'] == 200 and call['message']['roll']['expression'] == '4d6kh3' and call['message']['visibility'] == 'public' for call in dice_calls), dice_calls
-            rolled_totals = [call['message']['roll']['result']['value']['value'] for call in dice_calls]
+            # One request rolls the six scores together.
+            assert len(dice_calls) == 1 and dice_calls[0]['request']['payload']['repeat'] == 6, dice_calls
+            message = dice_calls[0]['message']
+            assert dice_calls[0]['request'].get('requestId') and dice_calls[0]['status'] == 200 and message['visibility'] == 'public', dice_calls
+            assert message['roll']['expression'] == '4d6kh3' and len(message['roll']['batch']) == 6, message
+            rolled_totals = [entry['result']['value']['value'] for entry in message['roll']['batch']]
             assert sorted(rolled) == sorted(rolled_totals), (rolled, rolled_totals)
             expect(next_button()).to_be_enabled()
             if len(set(rolled)) > 1:
@@ -271,6 +273,7 @@ def main():
                     entry.locator('[data-close]').click()
                 open_actor(locale_actor)
                 sheet.locator('[data-gw5-character-action=create]').click()
+                page.locator('[data-gw5-creation=guided]').click()
                 expect(method).to_be_visible()
                 expect(builder.locator('.gw5-builder-abilities legend')).to_have_text(labels['builderAbilities'])
                 for value, key in [('standard', 'builderMethodStandard'), ('rolled', 'builderMethodRolled'), ('manual', 'builderMethodManual'), ('pointBuy', 'builderMethodPointBuy')]:
@@ -290,7 +293,7 @@ def main():
             unexpected = [failure for failure in failed_resources if failure['status'] != 404 or not re.search(r'/api/maps/[^/]+/tiles/', failure['url'])]
             assert not errors, errors
             assert not unexpected, unexpected
-            report = {'status': 'passed', 'actor': actor, 'methods': ['standard', 'rolled', 'manual', 'pointBuy'], 'rolledScores': rolled, 'rollRequestIds': request_ids, 'rollMessageIds': [call['message']['id'] for call in dice_calls], 'pointBuyBase': point_buy, 'persistedScoresAfterHuman': scores, 'locales': ['en', 'pt-BR', 'es'], 'widths': [1440, 390], 'errors': errors, 'failedResources': failed_resources}
+            report = {'status': 'passed', 'actor': actor, 'methods': ['standard', 'rolled', 'manual', 'pointBuy'], 'rolledScores': rolled, 'rollRequestIds': [call['request'].get('requestId') for call in dice_calls], 'rollMessageIds': [call['message']['id'] for call in dice_calls], 'pointBuyBase': point_buy, 'persistedScoresAfterHuman': scores, 'locales': ['en', 'pt-BR', 'es'], 'widths': [1440, 390], 'errors': errors, 'failedResources': failed_resources}
             (args.output / 'result.json').write_text(json.dumps(report, indent=2))
             print('Ability generation browser acceptance passed: four methods, six native rolls, exact point budget, cancellation and persisted origin bonuses.')
         except Exception:

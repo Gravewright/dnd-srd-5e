@@ -13,7 +13,7 @@ import {createSharedActions} from './shared-actions.js';
 import {createSpellSource} from './spell-source.js';
 import {createMonsterActions} from './monster-actions-ui.js';
 import {createActorUpdates} from './sheet-updates.js';
-import {createCharacterSources,mergeCharacterRules,SRD_SOURCE_EDITIONS} from './character-sources.js';
+import {createCharacterSources,mergeCharacterRules,SRD_SOURCE_EDITIONS,TABLE_ITEMS} from './character-sources.js';
 import {mountDeathMarkers} from './death-marker.js';
 import {renderCharacterSources} from './character-sources-ui.js';
 
@@ -82,7 +82,7 @@ export default {
     const t=(key,params)=>host.i18n.t(key,params),state=await host.api.actors.state();
     await system.characterSources.refresh();
     let current=system.characterSources.current;
-    const storedIds=()=>current?.value?.characterSources?.packIds||Object.keys(SRD_SOURCE_EDITIONS);
+    const storedIds=()=>[...(current?.value?.characterSources?.packIds||Object.keys(SRD_SOURCE_EDITIONS)),...current?.value?.characterSources?.tableItems===false?[]:[TABLE_ITEMS]];
     let packIds=[...storedIds()];
     if(host.signal.aborted)return;
     const d=openModal(host.api,document,t('settings'),host.signal,t('close'));settingsModal=d;
@@ -110,7 +110,7 @@ export default {
       const controls=[...form.querySelectorAll('input, select, button')],disabled=controls.map(control=>control.disabled);
       controls.forEach(control=>control.disabled=true);form.setAttribute('aria-busy','true');
       try {
-        current=await host.storage.table.set('rules',mergeCharacterRules(current,{edition:select.value,packIds}),{expectedRevision:current?.revision??null});
+        current=await host.storage.table.set('rules',mergeCharacterRules(current,{edition:select.value,packIds,tableItems:packIds.includes(TABLE_ITEMS)}),{expectedRevision:current?.revision??null});
         if(!d.isConnected||host.signal.aborted)return;
         system.characterSources.updateRules(current);
         for(const listener of system?.listeners||[])listener();d.close();

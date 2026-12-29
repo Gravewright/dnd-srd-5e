@@ -26,17 +26,21 @@ export const SRD_SOURCE_EDITIONS=Object.freeze({
   'native:5f23a99d-e171-5b99-984f-da549ad252e1':'2024',
 });
 
+/** The items created in the table's Items panel, offered as one more source. */
+export const TABLE_ITEMS='table-items';
+
 /**
  * The SRD of an edition, one content module or the table's own compendiums. A module that
  * spreads its packs over several collections shares one root folder, so it stays one source.
  */
 export function packSource(pack){
   if(Object.hasOwn(SRD_SOURCE_EDITIONS,pack.id)){const edition=SRD_SOURCE_EDITIONS[pack.id];return {key:'srd:'+edition,kind:'srd',edition,name:''};}
+  if(pack.id===TABLE_ITEMS)return {key:'items',kind:'items',edition:'',name:''};
   if(!pack.locked)return {key:'table',kind:'table',edition:'',name:''};
   const name=pack.folder?.[0]||String(pack.name).split(' / ')[0];
   return {key:'module:'+name,kind:'module',edition:'',name};
 }
-export const sourceName=(source,t)=>source.kind==='srd'?t('characterSources.srd',{edition:source.edition}):source.kind==='table'?t('characterSources.table'):source.name;
+export const sourceName=(source,t)=>source.kind==='srd'?t('characterSources.srd',{edition:source.edition}):source.kind==='table'?t('characterSources.table'):source.kind==='items'?t('characterSources.items'):source.name;
 
 /**
  * Item types other books may add to an advancement choice: spells, and features or feats of a

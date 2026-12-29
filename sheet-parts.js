@@ -1,4 +1,4 @@
-import {ABILITIES,get,numeric,signed,damage,heal,stabilize,endConcentration,conditionSet} from './rules.js';
+import {ABILITIES,skillRank,jackOfAllTrades,get,numeric,signed,damage,heal,stabilize,endConcentration,conditionSet} from './rules.js';
 import {rangeText as srdRange} from './srd-text.js';
 import {saveSources,parseAmount,applyAmount} from './sheet-data.js';
 import {createLists} from './sheet-list.js';
@@ -30,6 +30,16 @@ export function createSheetParts(env){
     const node=act(el('button',cls,text),run);if(local)node.onclick=event=>{event.stopPropagation();run(event);};if(glyph)node.append(icon(doc,glyph));
     if(label){node.setAttribute('aria-label',label);if(glyph||!text)node.title=label;}
     node.disabled=disabled;if(key)node.dataset.gw5Key=key;if(pressed!==undefined)node.setAttribute('aria-pressed',String(pressed));return node;
+  }
+  const RANKS={none:'notProficient',half:'halfProficient',trained:'proficient',expert:'expert'};
+  const rankName=rank=>t(RANKS[rank]);
+  function rankMark(rank){const mark=el('span','gw5-rank');mark.dataset.rank=rank;mark.setAttribute('aria-hidden','true');return mark;}
+  /** One mark per skill; each click moves to the next training. */
+  function rankControl(skill,name,ranks=['none','trained','expert','half']){
+    // With Jack of All Trades every untrained skill already is half: that step would change nothing.
+    const rank=skillRank(d(),skill),path=`sheet.skills.${skill}`,jack=jackOfAllTrades(d()),steps=jack?ranks.filter(step=>step!=='half'):ranks,next=steps[(steps.indexOf(jack&&rank==='half'?'none':rank)+1)%steps.length];
+    const node=control('gw5-rank-control',`${name} · ${rankName(rank)}`,()=>{changed(`${path}.expert`,next==='expert');changed(`${path}.prof`,['trained','expert'].includes(next));if(steps.includes('half'))changed(`${path}.half`,next==='half');env.render();},{disabled:!can(),key:`rank-${skill}`});
+    node.title=rankName(rank);node.append(rankMark(rank));return node;
   }
   /** Click a number and type -7, +5 or 20. Enter applies, Escape leaves it as it was. */
   function amount({label,text,current,apply,key,options,disabled=!can(),cls=''}){
@@ -110,8 +120,8 @@ export function createSheetParts(env){
     if(numeric(d().exhaustion)>0)line(t('exhaustion'),number(t('exhaustion'),'sheet.exhaustion',{max:6}));
     return rows;
   }
-  /** One horizontal strip: check, score and saving throw. In edit mode the monster's score and proficiency are fields. */
-  function abilities({favorite,editing=false}={}){
+  /** One horizontal strip: check, score and saving throw. In edit mode the score and the proficiency are fields. */
+  function abilities({favorite,editing=false,score:typed}={}){
     const box=el('section','gw5-abilities');box.setAttribute('aria-label',t('dnd5e.ui.atributos'));
     for(const ability of ABILITIES){
       const card=el('div','gw5-ability-card'),name=t(LABEL[ability]),check=signed(get(d(),`abilities.${ability}.checkBonus`,0)),save=signed(get(d(),`saves.${ability}.bonus`,0)),trained=!!get(d(),`saves.${ability}.prof`,false);card.dataset.gw5Ability=ability;
@@ -120,7 +130,7 @@ export function createSheetParts(env){
       if(favorite){const key=`save:${ability}`;rollSave.oncontextmenu=event=>{event.preventDefault();if(can())lists.menu([favorite(key)],rollSave);};if(can())lists.draggable(rollSave,{kind:'save',key});}
       const label=el('small');label.append(el('span','',name),el('abbr','',t(ABBR[ability])));card.append(label);
       if(editing){
-        const score=number(name,`sheet.abilities.${ability}.score`,{max:1000,key:`score-${ability}`});score.classList.add('gw5-ability-score');
+        const score=typed?.(ability)||number(name,`sheet.abilities.${ability}.score`,{max:1000,key:`score-${ability}`});score.classList.add('gw5-ability-score');
         card.append(score,control('gw5-dot',t('saveProficiency',{ability:name}),()=>write(`sheet.saves.${ability}.prof`,!trained),{pressed:trained,disabled:!can(),key:`save-prof-${ability}`}),rollSave);
       }else card.append(rollCheck,el('i','',String(get(d(),`abilities.${ability}.effectiveScore`,10))),rollSave);
       box.append(card);
@@ -161,5 +171,5 @@ export function createSheetParts(env){
       const target=next&&!next.disabled?next:scope?.querySelector?.('.gw5-line-name');target?.focus({preventScroll:true});if(selection&&target===next&&next?.setSelectionRange)try{next.setSelectionRange(...selection);}catch{/* Inputs without a text selection keep the focus only. */}
     }
   }
-  return {el,d,can,stat,lists,ready,damageType,conditionName,rangeText,plain,column,write,control,amount,number,toChat,toggleCell,pips,banner,headButton,restButton,fact,vital,hitPoints,status,abilities,effectColumns,conditionChips,presets,effectRow,effectSwitch,placeEffect,redraw};
+  return {el,d,can,stat,lists,ready,damageType,conditionName,rangeText,plain,column,write,control,amount,number,toChat,toggleCell,pips,banner,headButton,restButton,fact,vital,hitPoints,status,abilities,effectColumns,conditionChips,presets,effectRow,effectSwitch,placeEffect,redraw,rankName,rankMark,rankControl};
 }

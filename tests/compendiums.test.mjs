@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {get} from '../rules.js';
 const read=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'));
 const manifest=read('../manifest.json');
 const report=read('../compendiums/PROVENANCE.json');
@@ -88,9 +89,10 @@ test('runtime descriptions contain no upstream HTML, macros, automation notes or
 test('select field values from the compendium exist in their item editor layouts',()=>{
  for(const type of ['weapon','armor','consumable','spell','class','race','feature']){
   const layout=read(`../layouts/items/${type}.sheet.gw.json`),selects=[];
-  function walk(node){if(!node||typeof node!=='object')return;if(node.type==='selectField')selects.push(node);for(const child of node.children||[])walk(child);}walk(layout.body);
+  function walk(node){if(!node||typeof node!=='object')return;// A feature's origin holds the name of the book in the SRD; the form keeps such a value as one more option.
+   if(node.type==='selectField'&&node.options&&node.path!=='sheet.source')selects.push(node);for(const child of node.children||[])walk(child);}walk(layout.body);
   for(const edition of ['2014','2024'])for(const entry of entries(edition).filter(entry=>entry.type===type))for(const select of selects){
-   const value=entry.data[select.path.replace(/^sheet\./,'')];
+   const value=get(entry.data,select.path,undefined);
    if(value!==undefined&&value!=='')assert.ok(select.options.some(option=>option.value===value),`${entry.name}: ${select.path}=${value}`);
   }
  }

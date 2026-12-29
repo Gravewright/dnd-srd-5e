@@ -66,18 +66,21 @@
         "type": "row",
         "children": [
           {
-            "type": "textField",
+            "type": "selectField",
             "path": "sheet.casting_time",
+            "choices": "casting_time",
             "labelKey": "dnd5e.ui.tempo.de.conjuracao"
           },
           {
-            "type": "textField",
+            "type": "rangeField",
             "path": "sheet.range",
-            "labelKey": "dnd5e.ui.alcance"
+            "labelKey": "dnd5e.ui.alcance",
+            "named": true
           },
           {
-            "type": "textField",
+            "type": "selectField",
             "path": "sheet.duration",
+            "choices": "duration",
             "labelKey": "dnd5e.ui.duracao"
           }
         ]
@@ -182,8 +185,9 @@
         ]
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.classes",
+        "choices": "casters",
         "labelKey": "dnd5e.ui.classes"
       },
       {

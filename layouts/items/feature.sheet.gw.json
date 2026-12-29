@@ -17,9 +17,31 @@
             "labelKey": "dnd5e.ui.nome"
           },
           {
-            "type": "textField",
+            "type": "selectField",
             "path": "sheet.source",
-            "labelKey": "dnd5e.ui.origem.classe.raca.etc"
+            "options": [
+              {
+                "value": "class",
+                "labelKey": "class"
+              },
+              {
+                "value": "race",
+                "labelKey": "race"
+              },
+              {
+                "value": "background",
+                "labelKey": "background"
+              },
+              {
+                "value": "feat",
+                "labelKey": "dnd5e.ui.talento"
+              },
+              {
+                "value": "other",
+                "labelKey": "sheet.other"
+              }
+            ],
+            "labelKey": "itemOrigin"
           },
           {
             "type": "numberField",

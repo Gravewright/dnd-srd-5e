@@ -1,9 +1,11 @@
 import {matchesEdition} from './edition.js';
 import {castingText,durationText} from './srd-text.js';
-import {ABILITIES,SKILLS,get,numeric,signed,hitDicePools,skillAbility,tracksUses} from './rules.js';
+import {ABILITIES,SKILLS,skillRank,get,numeric,signed,hitDicePools,skillAbility,tracksUses} from './rules.js';
 import {ITEM_LISTS,ACTION_KINDS,actionKind,entryTags,rowValues,quantityOf,armorSources,weaponSources,spellSources,skillSources,saveSources,initiativeSources,passiveSkill,carrying,spellRule,paragraphs,applyAmount,manualOrder,moveInOrder,favoriteKeys,toggleFavorite,preparedLimit} from './sheet-data.js';
 import {createSheetParts,LABEL,ABBR,title} from './sheet-parts.js';
-import {canRemoveCharacterItem} from './character-policy.js';
+import {canRemoveCharacterItem,canEditCharacterItem,isCharacterManualField} from './character-policy.js';
+import {choiceField} from './choice-field.js';
+import {ARMOR_KINDS} from './choices.js';
 import {equippedItems,attunedItems} from './item-drop.js';
 import {canCreateCharacter} from './character-builder-ui.js';
 
@@ -19,7 +21,8 @@ export function createCharacterSheet(env){
   const {doc,t,api,context,root:shell,field,button,roll,changed}=env,parts=createSheetParts(env);
   const d=()=>env.draft(),can=()=>env.view().canEdit,edition=()=>env.edition();
   const {el,lists,ready,damageType,conditionName,rangeText,plain,column,write,control,amount,number,toChat,toggleCell,pips,vital,hitPoints,stat}=parts;
-  let tab='main',edit=false;
+  let tab='main',edit=false,redrawing;
+  const openLists=new Set(),classed=()=>Object.values(d().advancementLedger?.parents||{}).some(parent=>parent?.type==='class');
   const available=(path)=>get(d(),`sheet.${path}`,[]).filter?.(item=>matchesEdition(item?.data,edition()))||[];
   const everything=()=>[...ITEM_LISTS,'effects'].flatMap(path=>available(path).map(entry=>({entry,path})));
   const find=id=>everything().find(row=>row.entry.id===id);
@@ -35,6 +38,40 @@ export function createCharacterSheet(env){
   function equip(path,entry,value){for(const [key,list] of Object.entries(equippedItems(d(),`sheet.${path}`,entry.id,value)))changed(key,list,{internal:true});env.render();}
   function attune(path,entry,value){try{for(const [key,list] of Object.entries(attunedItems(d(),`sheet.${path}`,entry.id,value)))changed(key,list,{internal:true});env.render();}catch(cause){env.dropError(cause);}}
 
+  // ---- the pencil: every number of a character can be typed
+  /** Typing saves at once; the numbers that follow from it are drawn after the field is left, never under a pressed button. */
+  function redrawSoon(){
+    if(redrawing)return;redrawing=true;
+    const run=()=>{redrawing=false;env.render();},pressed=shell.querySelector('button:active,summary:active,label:active');
+    if(pressed)doc.addEventListener('click',()=>setTimeout(run),{once:true,capture:true});else setTimeout(run);
+  }
+  function entry(label,path,{type='number',min=0,max=1000000,value=get(d(),path,type==='number'?0:''),apply=next=>changed(path,next),cls=''}={}){
+    const input=el('input',`gw5-entry ${cls}`);input.type=type;input.value=String(value);input.setAttribute('aria-label',label);input.title=label;input.dataset.gw5Key=`entry-${path}`;input.dataset.gw5Path=path;input.disabled=!can()||!isCharacterManualField(path,d());
+    if(type==='number'){input.min=String(min);input.max=String(max);input.step='1';}else input.maxLength=200;
+    input.addEventListener('input',()=>{if(type!=='number')apply(input.value);else if(input.value!==''&&input.validity.valid)apply(Math.trunc(numeric(input.value)));});
+    input.addEventListener('change',()=>{if(type==='number'&&(input.value===''||!input.validity.valid))input.value=String(value);redrawSoon();});return input;
+  }
+  function pick(label,path,options,value=String(get(d(),path,'')),apply=next=>changed(path,next)){
+    const input=el('select','gw5-entry');input.setAttribute('aria-label',label);input.title=label;input.dataset.gw5Key=`entry-${path}`;input.dataset.gw5Path=path;input.disabled=!can()||!isCharacterManualField(path,d());
+    for(const [id,text] of options){const option=el('option','',text);option.value=id;input.append(option);}
+    if(value&&!options.some(([id])=>id===value)){const option=el('option','',value);option.value=value;input.append(option);}
+    input.value=value;input.onchange=()=>{apply(input.value);redrawSoon();};return input;
+  }
+  const several=(label,path,kind,{value=get(d(),path,[]),apply=next=>changed(path,next)}={})=>choiceField({doc,t,locale:api.i18n.locale,label,kind,value,key:path,opened:openLists,disabled:!can()||!isCharacterManualField(path.replace(/^(sheet\.armorTraining)$/,'$1.light'),d()),onChange:apply});
+  /** A maximum typed on a full counter fills it, so a new character does not start wounded or without slots. */
+  function maximum(path,current){return next=>{const full=numeric(get(d(),current,0))>=numeric(get(d(),path,0));changed(path,next);if(full)changed(current,next);};}
+  function identity(){
+    const box=el('section','gw5-identity-edit');box.setAttribute('aria-label',t('identity'));
+    const add=(label,node)=>{const wrap=el('label','gw5-field',t(label));wrap.append(node);box.append(wrap);};
+    add(edition()==='2024'?'species':'race',entry(t(edition()==='2024'?'species':'race'),'sheet.race',{type:'text'}));
+    add('class',entry(t('class'),'sheet.class',{type:'text'}));add('background',entry(t('background'),'sheet.background',{type:'text'}));
+    add('level',entry(t('level'),'sheet.level',{min:1,max:20,apply:next=>{
+      const dice=d().hitDice||{},before=numeric(d().level,1),follows=!d().hitDicePools?.length&&[0,before].includes(numeric(dice.max));changed('sheet.level',next);
+      if(follows){changed('sheet.hitDice.max',next);changed('sheet.hitDice.value',Math.max(0,numeric(dice.value)+next-numeric(dice.max)));}
+    }}));
+    return box;
+  }
+
   // ---- use, favorites, chat
   const usable=(path,item)=>path!=='effects'&&(path==='weapons'||path==='spells'||tracksUses(item)||item.type==='consumable'||!!item.data?.activities?.length||!!rowValues(d(),item,path).damage||(path==='features'||item.equipped===true)&&['action','bonus','reaction'].includes(actionKind(item,path,edition())));
   const use=(path,item)=>env.useActivity(`sheet.${path}`,latest(path,item.id));
@@ -49,6 +86,7 @@ export function createCharacterSheet(env){
     changed(`sheet.${path}`,[...get(d(),`sheet.${path}`,[]),copy],{internal:true});env.render();
   }
   function editEntry(path,entry){
+    if(can()&&canEditCharacterItem(d(),path,entry.id))return env.editOwned(`sheet.${path}`,entry.id);
     const modal=env.openModal(entry.name),body=el('div','gw5-modal-body');modal.append(body);const allowed=can()&&(path!=='effects'||context.role==='gm');
     const item=()=>latest(path,entry.id);
     const check=(label,value,change)=>{const wrap=el('label','gw5-checkbox',t(label)),input=el('input');input.type='checkbox';input.checked=value;input.disabled=!allowed;input.onchange=()=>{change(input.checked);input.checked=!!read();};const read=()=>label==='enabled'?item()?.enabled!==false:label==='attuned'?item()?.attuned:label==='equipped'?item()?.equipped:item()?.prepared;wrap.append(input);body.append(wrap);};
@@ -182,9 +220,17 @@ export function createCharacterSheet(env){
       if(row.path==='effects')view.cells.uses=t(view.off?'sheet.inactive':'enabled');return view;
     }).filter(Boolean);
   }
+  function slotTools(level,slot,max){
+    const circle=`${t('sheet.circle')} ${level}`,dots=max>0?pips(numeric(slot.value),max,circle,value=>write(`sheet.slots.l${level}.value`,value),`slot${level}`):null;if(!edit||!level)return dots;
+    const box=el('span','gw5-slot-edit'),path=`sheet.slots.l${level}`;box.append(...(dots?[dots]:[]),entry(`${t('sheet.slots')} · ${circle}`,`${path}.max`,{max:20,apply:maximum(`${path}.max`,`${path}.value`)}));return box;
+  }
   function spells(){
     const facts=el('div','gw5-tab-facts'),known=available('spells'),levelled=known.filter(item=>numeric(item.data?.level)>0),prepared=levelled.filter(item=>item.prepared).length,limit=preparedLimit(d());
     facts.append(stat('sheet.saveDC',String(numeric(d().spell?.dc)),()=>plain(spellSources(d(),'spell.dc'))),stat('sheet.attack',signed(d().spell?.attack),()=>spellSources(d()),()=>roll('roll.spell_attack')),stat('sheet.prepared',limit===null?String(prepared):`${prepared}/${limit}`));
+    if(edit){
+      const wrap=el('label','gw5-fact',`${t('spellAbility')} `);wrap.append(pick(t('spellAbility'),'sheet.spell.ability',ABILITIES.map(id=>[id,t(LABEL[id])]),d().spell?.ability||'int'));facts.append(wrap);
+      const magic=el('span','gw5-fact',`${t('pactMagic')} `);magic.append(entry(`${t('pactMagic')} · ${t('maximum')}`,'sheet.pactSlots.max',{max:20,apply:maximum('sheet.pactSlots.max','sheet.pactSlots.value')}),doc.createTextNode(` ${t('sheet.circle')} `),entry(`${t('pactMagic')} · ${t('sheet.circle')}`,'sheet.pactSlots.level',{min:1,max:5,value:numeric(d().pactSlots?.level,1)||1}));facts.append(magic);
+    }
     const pact=d().pactSlots;if(numeric(pact?.max)>0){const box=el('span','gw5-fact',`${t('pactMagic')} · ${t('sheet.circle')} ${numeric(pact.level)} `);box.append(pips(numeric(pact.value),numeric(pact.max),t('pactMagic'),value=>write('sheet.pactSlots.value',value),'pact'));facts.append(box);}
     return listTab('spells',()=>{
       const rows=ordered(['spells']);
@@ -194,7 +240,7 @@ export function createCharacterSheet(env){
           view.cells.time={action:t('action'),bonus:t('sheet.bonusShort'),reaction:t('reaction')}[entry.data?.actionType]||String(entry.data?.casting_time||'').replace(/\bminutes?\b/,'min').replace(/\bhours?\b/,'h');
           view.cells.prepared=level?toggleCell(`${t('prepared')} · ${entry.name}`,!!entry.prepared,()=>update(path,entry.id,item=>{item.prepared=!item.prepared;}),!can(),`prepared-${entry.id}`):null;return view;
         });
-        return {id:`l${level}`,title:level?`${t('sheet.circle')} ${level}`:t('cantrips'),rows:list,keep:max>0,extra:max>0?pips(numeric(slot.value),max,`${t('sheet.circle')} ${level}`,value=>write(`sheet.slots.l${level}.value`,value),`slot${level}`):null};
+        return {id:`l${level}`,title:level?`${t('sheet.circle')} ${level}`:t('cantrips'),rows:list,keep:max>0||edit&&level>0,extra:slotTools(level,slot,max)};
       });
     },{facts});
   }
@@ -238,18 +284,35 @@ export function createCharacterSheet(env){
   const skillName=skill=>t(`advancement.skill.${skill}`);
   /** Every skill beside the character's numbers: a click rolls it, the second number is its passive value. */
   function skills(){
-    const box=el('section','gw5-skill-list'),head=el('h3','',t('dnd5e.ui.pericias')),collator=new Intl.Collator(api.i18n.locale,{sensitivity:'base'});head.append(el('small','',t('sheet.passive')));box.append(head);
+    const box=el('section','gw5-skill-list'),head=el('h3','',t('dnd5e.ui.pericias')),collator=new Intl.Collator(api.i18n.locale,{sensitivity:'base'});if(!edit)head.append(el('small','',t('sheet.passive')));box.append(head);
     for(const skill of Object.keys(SKILLS).sort((a,b)=>collator.compare(skillName(a),skillName(b)))){
-      const expert=get(d(),`skills.${skill}.expert`,false),trained=expert||get(d(),`skills.${skill}.prof`,false),key=`skill:${skill}`,bonus=signed(get(d(),`skills.${skill}.bonus`,0)),passive=String(passiveSkill(d(),skill));
-      const node=control(`gw5-skill-row${trained?'':' gw5-off'}`,`${skillName(skill)} ${bonus} · ${t('sheet.passive')} ${passive}`,()=>roll(`roll.skill.${skill}`),{disabled:!can(),key:`skill-${skill}`}),name=el('span','',skillName(skill));node.dataset.gw5Skill=skill;node.classList.toggle('gw5-trained',!!trained);node.removeAttribute('title');
-      if(expert){const mark=el('abbr','gw5-mark',t('sheet.expertShort'));mark.title=t('expert');name.append(mark);}
+      const rank=skillRank(d(),skill),trained=['trained','expert'].includes(rank),key=`skill:${skill}`,bonus=signed(get(d(),`skills.${skill}.bonus`,0)),passive=String(passiveSkill(d(),skill));
+      const node=control(`gw5-skill-row${trained?'':' gw5-off'}`,`${skillName(skill)} ${bonus} · ${parts.rankName(rank)} · ${t('sheet.passive')} ${passive}`,()=>roll(`roll.skill.${skill}`),{disabled:!can(),key:`skill-${skill}`}),name=el('span','',skillName(skill));node.dataset.gw5Skill=skill;node.classList.toggle('gw5-trained',!!trained);node.removeAttribute('title');
+      if(!edit)node.append(parts.rankMark(rank));
       node.append(name,el('small','',t(ABBR[skillAbility(d(),skill)])),el('b','',bonus),el('i','',passive));lists.sources(node,()=>skillSources(d(),skill));
       node.oncontextmenu=event=>{event.preventDefault();if(can())lists.menu([{id:'favorite',label:t(isFavorite(key)?'sheet.unfavorite':'sheet.favorite'),run:()=>setFavorite(key)}],node,event.clientX||event.clientY?{x:event.clientX,y:event.clientY}:undefined);};
-      if(can())lists.draggable(node,{kind:'skill',key});box.append(node);
+      if(can())lists.draggable(node,{kind:'skill',key});
+      if(!edit){box.append(node);continue;}
+      const line=el('div','gw5-skill-edit'),path=`sheet.skills.${skill}`;
+      node.querySelector('small')?.remove();node.querySelector('i')?.remove();
+      line.append(parts.rankControl(skill,skillName(skill)),node,pick(t('skillAbility',{skill:skillName(skill)}),`${path}.ability`,ABILITIES.map(id=>[id,t(ABBR[id])]),skillAbility(d(),skill)));box.append(line);
     }
     return box;
   }
+  function traitEditor(){
+    const box=el('section','gw5-traits gw5-trait-edit'),data=d(),line=(label,node)=>{const wrap=el('label','gw5-trait-line',label);wrap.append(node);box.append(wrap);};box.append(el('h3','',t('sheet.traits')));
+    line(t('size'),pick(t('size'),'sheet.size',[['',t('chooseOption')],...['tiny','small','medium','large','huge','gargantuan'].map(id=>[id,t('size'+title(id))])]));
+    for(const kind of ['fly','swim','climb','burrow'])line(t('movement'+title(kind)),entry(t('movement'+title(kind)),`sheet.movement.${kind}`,{max:1000}));
+    for(const kind of ['darkvision','blindsight','tremorsense','truesight'])line(t('sense'+title(kind)),entry(t('sense'+title(kind)),`sheet.senses.${kind}`,{max:10000}));
+    box.append(several(t('advancement.languages'),'sheet.languageIds','languages'),several(t('sheet.tools'),'sheet.toolProficiencies','tools'),several(t('toolExpertise'),'sheet.toolExpertise','tools'),
+      several(t('armor'),'sheet.armorTraining','armor',{value:ARMOR_KINDS.filter(kind=>data.armorTraining?.[kind]),apply:next=>{for(const kind of ARMOR_KINDS)if((data.armorTraining?.[kind]===true)!==next.includes(kind))changed(`sheet.armorTraining.${kind}`,next.includes(kind));}}),
+      // Without a class or a list the character is proficient with whatever it carries.
+      several(t('weapons'),'sheet.weaponProficiencies','weapons',{apply:next=>{changed('sheet.weaponProficiencies',next);if(!classed())changed('sheet.weaponProficiencyMode',next.length?'class':'manual');}}),
+      ...['resistances','immunities','vulnerabilities'].map(kind=>several(t(kind),`sheet.damageTraits.${kind}`,'damage')),several(t('sheet.conditionImmunities'),'sheet.conditionImmunities','conditions'));
+    return box;
+  }
   function traits(){
+    if(edit)return traitEditor();
     const box=el('section','gw5-traits'),list=el('dl'),data=d(),known=(prefix,id)=>api.i18n.has(`${prefix}.${id}`)?t(`${prefix}.${id}`):title(String(id).replace(/[_-]/g,' '));
     const row=(name,value)=>{if(!value)return;const line=el('div');line.append(el('dt','',name),el('dd','',value));list.append(line);};
     const feet=value=>t('sheet.feet',{value}),expert=new Set(data.toolExpertise||[]);
@@ -275,7 +338,7 @@ export function createCharacterSheet(env){
   function biography(){
     const box=el('div','gw5-biography'),group=(label,...nodes)=>{const list=nodes.flat().filter(Boolean);if(!list.length)return;const section=el('section','gw5-group');section.append(el('h3','',t(label)),...list);box.append(section);};
     const text=(path,labelKey,type='textArea')=>{const value=String(get(d(),path,'')||'');if(edit){const input=field({type,path,labelKey});input.classList.add('gw5-bio-field');return input;}if(!value.trim())return null;const wrap=el('div','gw5-bio-text');wrap.append(el('h4','',t(labelKey)),...paragraphs(value).map(line=>el('p','',line)));return wrap;};
-    group('identity',edit&&text('sheet.background','background','readonlyField'),edit&&text('sheet.alignment','alignment','textField'),edit||numeric(d().xp)?(()=>{const wrap=el('div','gw5-bio-text');wrap.append(el('h4','',t('sheet.experience')),number(t('sheet.experience'),'sheet.xp'));return wrap;})():null);
+    group('identity',edit&&text('sheet.alignment','alignment','textField'),edit||numeric(d().xp)?(()=>{const wrap=el('div','gw5-bio-text');wrap.append(el('h4','',t('sheet.experience')),number(t('sheet.experience'),'sheet.xp'));return wrap;})():null);
     group('dnd5e.ui.personalidade',['personality','ideals','bonds','flaws'].map((key,index)=>text(`sheet.traits.${key}`,['dnd5e.ui.tracos.de.personalidade','dnd5e.ui.ideais','dnd5e.ui.vinculos','dnd5e.ui.fraquezas'][index])));
     group('storyNotes',text('sheet.notes','storyNotes'));
     if(!box.childElementCount)box.append(el('p','gw5-empty',t('empty')));return box;
@@ -288,16 +351,24 @@ export function createCharacterSheet(env){
     const level=/\d/.test(String(d().class||''))?d().class:[d().class,`${t('level')} ${d().level}`].filter(Boolean).join(' · '),fresh=canCreateCharacter(d());
     return parts.banner({title:env.name(),name:edit,parts:[d().race,edit?'':d().background,edit?'':d().alignment,level],actions:[
       parts.headButton(t(edition()==='2024'?'heroicInspiration':'inspiration'),()=>write('sheet.inspiration',!d().inspiration),{glyph:'star',disabled:!can(),pressed:!!d().inspiration,key:'inspiration',data:{gw5Inspiration:''}}),
-      fresh?parts.headButton(t('character.new'),()=>env.build('create'),{disabled:!can(),key:'create',data:{gw5CharacterAction:'create'}})
-        :parts.headButton(t('character.levelUp'),()=>env.build('level'),{glyph:'up',disabled:!can()||numeric(d().level)>=20,key:'level',data:{gw5CharacterAction:'level'}}),
+      edit&&fresh?null:fresh?parts.headButton(t('character.new'),()=>env.build('create'),{disabled:!can(),key:'create',data:{gw5CharacterAction:'create'}})
+        :!classed()?null:parts.headButton(t('character.levelUp'),()=>env.build('level'),{glyph:'up',disabled:!can()||numeric(d().level)>=20,key:'level',data:{gw5CharacterAction:'level'}}),
       parts.headButton(t('sheet.editMode'),()=>{edit=!edit;if(!shownTabs().some(([id])=>id===tab))tab='main';env.render();},{glyph:'pencil',disabled:!can(),pressed:edit,key:'mode',local:true,data:{gw5EditMode:''}}),
       edit&&parts.headButton(t('tokenOptions'),env.openToken,{key:'config-token',data:{gw5Options:'token'}}),edit&&parts.headButton(t('sheet.adjustments'),env.openRules,{key:'config-rules',data:{gw5Options:'rules'}})]});
   }
   function vitals(){
     const box=el('section','gw5-vitals'),walk=numeric(d().effectiveMovement?.walk),pools=hitDicePools(d());box.setAttribute('aria-label',t('sheet.summary'));
     const dice=el('span','gw5-vital gw5-hit-dice'),line=el('span','gw5-vital-line');dice.append(el('small','',t('hitDice')),line);
-    if(pools.length)line.append(control('gw5-amount-value',t('configureHitDice'),env.hitDice,{text:pools.map(pool=>`${pool.value}/${pool.max} ${pool.die}`).join(' · '),disabled:!can(),key:'hit-dice'}));
+    if(pools.length||edit)line.append(control('gw5-amount-value',t('configureHitDice'),env.hitDice,{text:pools.map(pool=>`${pool.value}/${pool.max} ${pool.die}`).join(' · ')||'0/0',disabled:!can(),key:'hit-dice'}));
     line.append(...['short','long'].map(kind=>parts.restButton(kind,'gw5-rest-button')));
+    if(edit){
+      const cell=(label,...nodes)=>{const part=el('span','gw5-vital');part.append(el('small','',t(label)),...nodes);return part;},health=hitPoints();
+      const manual=d().acMode==='manual',armor=cell('sheet.armorShort',entry(t('sheet.armor'),'sheet.ac',{max:1000,value:numeric(manual?d().ac:d().effective_ac),apply:next=>{if(d().acMode!=='manual')changed('sheet.acMode','manual');changed('sheet.ac',next);}}));
+      if(manual)armor.append(control('gw5-link',t('sheet.acEquipment'),()=>write('sheet.acMode','equipment'),{text:t('sheet.acEquipment'),disabled:!can(),key:'ac-equipment'}));
+      const most=el('label','gw5-hp-max',t('maximum'));most.append(entry(`${t('dnd5e.ui.pontos.de.vida')} · ${t('maximum')}`,'sheet.hp.max',{apply:maximum('sheet.hp.max','sheet.hp.value')}));health.append(most);
+      box.append(armor,health,cell('sheet.initiativeBonus',entry(t('sheet.initiativeBonus'),'sheet.init_misc',{min:-100,max:100}),el('span','gw5-vital-note',signed(d().initBonus))),cell('sheet.speed',entry(t('sheet.speed'),'sheet.speed',{max:1000})),dice,vital('sheet.proficiency',signed(d().prof),{data:'proficiency'}));
+      return box;
+    }
     box.append(vital('sheet.armor',String(numeric(d().effective_ac)),{rows:()=>plain(armorSources(d())),data:'ac'}),hitPoints(),vital('sheet.initiative',signed(d().initBonus),{rows:()=>initiativeSources(d()),run:()=>roll('roll.initiative'),data:'initiative'}),
       vital('sheet.speed',t('sheet.feet',{value:walk}),{data:'speed'}),dice,vital('sheet.proficiency',signed(d().prof),{data:'proficiency'}));
     return box;
@@ -321,8 +392,8 @@ export function createCharacterSheet(env){
     parts.redraw(()=>{
       shell.classList.add('gw5-board','gw5-character');shell.classList.toggle('gw5-editing',edit);
       const frame=el('main','gw5-frame'),panel=el('div','gw5-content');panel.dataset.gw5Panel=tab;panel.tabIndex=-1;
-      frame.append(vitals(),parts.abilities({favorite}),navigation(),panel);shell.replaceChildren(header(),notice,frame);panel.append(PANELS[tab]());lists.fit();lists.watch(panel);
+      frame.append(...(edit?[identity()]:[]),vitals(),parts.abilities({favorite,editing:edit,score:ability=>entry(t(LABEL[ability]),`sheet.abilities.${ability}.score`,{max:30})}),navigation(),panel);shell.replaceChildren(header(),notice,frame);panel.append(PANELS[tab]());lists.fit();lists.watch(panel);
     });
   }
-  return {render,ready,get tab(){return tab;},set tab(value){tab=value;},reveal:path=>lists.reveal(characterTab(path))};
+  return {render,ready,get editing(){return edit;},set editing(value){edit=value;},get tab(){return tab;},set tab(value){tab=value;},reveal:path=>lists.reveal(characterTab(path))};
 }

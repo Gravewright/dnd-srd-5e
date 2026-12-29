@@ -1,4 +1,4 @@
-import {packSource} from './content-sources.js';
+import {TABLE_ITEMS,packSource,sourceName} from './content-sources.js';
 
 /** The system's own packs are named in the reader's language; a module names its own. */
 const PACKS={Weapons:'weapons','Armor and Shields':'characterSources.pack.armor','Equipment and Tools':'characterSources.pack.equipment',Consumables:'consumables',Spells:'dnd5e.ui.magias',Feats:'feats','Features and Subclasses':'characterSources.pack.feature','Species and Races':'characterSources.pack.race',Backgrounds:'dnd5e.ui.antecedentes',Classes:'dnd5e.ui.classes'};
@@ -13,13 +13,14 @@ export function characterSourceGroups(packs,srdEditions){
   const groups=[...new Set(Object.values(srdEditions))].sort(byText).map(edition=>({kind:'srd',edition,name:'',packs:[],ids:Object.keys(srdEditions).filter(id=>srdEditions[id]===edition)}));
   const modules=new Map(),table={kind:'table',edition:'',name:'',packs:[],ids:[]};
   for(const pack of packs){
+    if(pack.id===TABLE_ITEMS)continue;
     const parts=String(pack.name).split(' / '),label=pack.label||parts.slice(1).join(' / ')||pack.name;let group;
     if(Object.hasOwn(srdEditions,pack.id)){groups.find(row=>row.edition===srdEditions[pack.id]).packs.push({id:pack.id,label});continue;}
     if(pack.locked){const {name}=packSource(pack);if(!modules.has(name))modules.set(name,{kind:'module',edition:pack.variant||'',name,packs:[],ids:[]});group=modules.get(name);if(group.edition!==(pack.variant||''))group.edition='';}
     else group=table;
     group.packs.push({id:pack.id,label:pack.locked?label:pack.name});group.ids.push(pack.id);
   }
-  return [...groups,...[...modules.values()].sort((a,b)=>byText(a.name,b.name)),...(table.ids.length?[table]:[])];
+  return [...groups,...[...modules.values()].sort((a,b)=>byText(a.name,b.name)),...(table.ids.length?[table]:[]),...packs.some(pack=>pack.id===TABLE_ITEMS)?[{kind:'items',edition:'',name:'',packs:[{id:TABLE_ITEMS,label:''}],ids:[TABLE_ITEMS]}]:[]];
 }
 
 export function renderCharacterSources({doc,t,snapshot,srdEditions={},edition='',canEdit,onChange}){
@@ -31,7 +32,7 @@ export function renderCharacterSources({doc,t,snapshot,srdEditions={},edition=''
   const check=(text,change)=>{const label=make('label','gw5-checkbox'),input=make('input');input.type='checkbox';input.disabled=!canEdit;input.onchange=()=>{if(!canEdit)return;change(input.checked);update();onChange([...selected]);};label.append(input,make('span','',text));return {label,input};};
   const pick=(id,value)=>{if(value)selected.add(id);else selected.delete(id);};
   for(const group of groups){
-    const name=group.kind==='srd'?t('characterSources.srd',{edition:group.edition}):group.kind==='table'?t('characterSources.table'):group.name;
+    const name=sourceName(group,t);
     const box=make('div','gw5-character-source'),head=make('div','gw5-character-source-head'),rows=[];box.dataset.characterSourceGroup=group.kind;if(group.edition)box.dataset.edition=group.edition;
     const all=check(name,value=>{for(const id of group.ids)pick(id,value);for(const row of rows)row.input.checked=value;all.input.indeterminate=false;});
     const sync=()=>{const count=group.ids.filter(id=>selected.has(id)).length;all.input.checked=count===group.ids.length;all.input.indeterminate=count>0&&count<group.ids.length;};

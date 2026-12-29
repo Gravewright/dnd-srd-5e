@@ -1,5 +1,5 @@
 /** DnD initiative and forward-turn mechanics owned entirely by the browser system. */
-import {damage,heal,legendaryUses,refillLegendary,incomingDamage,effectiveAbilityScore,modifiers,modifierValue,numeric} from './rules.js';
+import {damage,heal,legendaryUses,refillLegendary,incomingDamage,effectiveAbilityScore,modifiers,modifierValue,numeric,untrainedCheckBonus} from './rules.js';
 import {evaluateCombatFormula,formulaError} from './combat-formula.js';
 import {pendingRecharges,resetTurnUses,setRecharged,waitsForTurn} from './monster-actions.js';
 export {evaluateCombatFormula} from './combat-formula.js';
@@ -45,7 +45,7 @@ export function prepareInitiative(formula,source,{conditions=[]}={}) {
   const dexterity = object(data.abilities?.dex) ? data.abilities.dex : {};
   if (Object.hasOwn(dexterity,'score')) {
     dexterity.mod = Math.floor((effectiveAbilityScore(data,'dex')-10)/2);
-    data.init = dexterity.mod+numeric(data.init_misc);
+    data.init = dexterity.mod+numeric(data.init_misc)+untrainedCheckBonus(data);
   } else if (!Object.hasOwn(data,'init')) data.init = numeric(dexterity.mod)+numeric(data.init_misc);
   const condition = combatConditions(data,conditions);
   const traits = activeItems(data).filter(({item})=>!['race','background','class'].includes(item.type));

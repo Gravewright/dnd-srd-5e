@@ -40,36 +40,48 @@
             "labelKey": "dnd5e.ui.dado.de.vida"
           },
           {
-            "type": "textField",
+            "type": "choiceField",
             "path": "sheet.primary_ability",
+            "choices": "abilities",
             "labelKey": "dnd5e.ui.atributo.primario"
           }
         ]
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.saving_throws",
+        "choices": "abilities",
         "labelKey": "dnd5e.ui.salvaguardas.proficientes"
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.armor_proficiencies",
+        "choices": "armor",
         "labelKey": "dnd5e.ui.proficiencias.em.armaduras"
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.weapon_proficiencies",
+        "choices": "weapons",
         "labelKey": "dnd5e.ui.proficiencias.em.armas"
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.tool_proficiencies",
+        "choices": "tools",
         "labelKey": "dnd5e.ui.proficiencias.em.ferramentas"
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.skills",
+        "choices": "skills",
         "labelKey": "dnd5e.ui.pericias"
+      },
+      {
+        "type": "numberField",
+        "path": "sheet.skill_count",
+        "labelKey": "skillCount",
+        "default": 2
       },
       {
         "type": "selectField",
@@ -93,6 +105,33 @@
           }
         ],
         "labelKey": "dnd5e.ui.atributo.de.conjuracao"
+      },
+      {
+        "type": "selectField",
+        "path": "sheet.spellcasting.progression",
+        "options": [
+          {
+            "value": "none",
+            "labelKey": "dnd5e.ui.nenhum"
+          },
+          {
+            "value": "full",
+            "labelKey": "casterProgression.full"
+          },
+          {
+            "value": "half",
+            "labelKey": "casterProgression.half"
+          },
+          {
+            "value": "third",
+            "labelKey": "casterProgression.third"
+          },
+          {
+            "value": "pact",
+            "labelKey": "casterProgression.pact"
+          }
+        ],
+        "labelKey": "casterProgression"
       },
       {
         "type": "textArea",

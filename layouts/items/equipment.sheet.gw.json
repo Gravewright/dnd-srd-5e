@@ -17,8 +17,50 @@
             "labelKey": "dnd5e.ui.nome"
           },
           {
-            "type": "textField",
+            "type": "selectField",
             "path": "sheet.category",
+            "options": [
+              {
+                "value": "gear",
+                "labelKey": "itemCategory.gear"
+              },
+              {
+                "value": "clothing",
+                "labelKey": "itemCategory.clothing"
+              },
+              {
+                "value": "art",
+                "labelKey": "itemCategory.art"
+              },
+              {
+                "value": "music",
+                "labelKey": "itemCategory.music"
+              },
+              {
+                "value": "game",
+                "labelKey": "itemCategory.game"
+              },
+              {
+                "value": "ring",
+                "labelKey": "itemCategory.ring"
+              },
+              {
+                "value": "wand",
+                "labelKey": "itemCategory.wand"
+              },
+              {
+                "value": "rod",
+                "labelKey": "itemCategory.rod"
+              },
+              {
+                "value": "wondrous",
+                "labelKey": "itemCategory.wondrous"
+              },
+              {
+                "value": "trinket",
+                "labelKey": "itemCategory.trinket"
+              }
+            ],
             "labelKey": "dnd5e.ui.categoria"
           }
         ]
@@ -37,7 +79,7 @@
             "labelKey": "dnd5e.ui.peso"
           },
           {
-            "type": "textField",
+            "type": "costField",
             "path": "sheet.cost",
             "labelKey": "dnd5e.ui.custo"
           },

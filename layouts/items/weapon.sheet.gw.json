@@ -126,9 +126,10 @@
         "type": "row",
         "children": [
           {
-            "type": "textField",
+            "type": "rangeField",
             "path": "sheet.range",
-            "labelKey": "dnd5e.ui.alcance.normal.maximo"
+            "labelKey": "dnd5e.ui.alcance.normal.maximo",
+            "far": true
           },
           {
             "type": "numberField",
@@ -222,7 +223,7 @@
             "labelKey": "dnd5e.ui.peso"
           },
           {
-            "type": "textField",
+            "type": "costField",
             "path": "sheet.cost",
             "labelKey": "dnd5e.ui.custo"
           }

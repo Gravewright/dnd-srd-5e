@@ -2,7 +2,9 @@ import {get,numeric} from './rules.js';
 import {renderActivityEditor} from './activity-editor.js';
 import {readingBlocks,spellRule} from './sheet-data.js';
 import {icon} from './icons.js';
-import {castingText,durationText,rangeText,abilitiesText,categoryText} from './srd-text.js';
+import {castingText,durationText,rangeText,categoryText} from './srd-text.js';
+import {CASTING_TIMES,DURATIONS,FEATURE_SOURCES,choicesText,readCost,readRange,writeChoices} from './choices.js';
+import {choiceField,costField,rangeField,abilityField,abilityBonusText} from './choice-field.js';
 
 const el=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
 const typeKeys={weapon:'dnd5e.ui.arma',armor:'dnd5e.ui.armadura',equipment:'dnd5e.ui.equipamento',consumable:'dnd5e.ui.consumivel',spell:'dnd5e.ui.magia',feat:'dnd5e.ui.talento',feature:'dnd5e.ui.caracteristica',race:'dnd5e.ui.raca',background:'dnd5e.ui.antecedente',class:'dnd5e.ui.classe',effect:'dnd5e.ui.efeito'};
@@ -10,19 +12,44 @@ const glyphs={weapon:'swords',armor:'shield',equipment:'backpack',consumable:'fl
 
 // Descriptive choices are alphabetical; ability, duration and mechanical tiers
 // retain the order declared by their layout and their explicit saved values.
-export function itemFieldDefinition(node,t,locale='en') {
+export function itemFieldDefinition(node,t,locale='en',value) {
+  // Printed lists keep the words the SRD stores and show them in the reader's language.
+  if(node.type==='selectField'&&['casting_time','duration'].includes(node.choices)){
+    const text=stored=>node.choices==='duration'?durationText(t,stored):castingText(t,{casting_time:stored});
+    const options=(node.choices==='duration'?DURATIONS:CASTING_TIMES.map(([stored])=>stored)).map(stored=>({value:stored,text:text(stored)}));
+    // "1 action" and "Action" are the same choice in two editions.
+    const same=value&&options.find(option=>option.text===text(value));if(same)same.value=value;else if(value)options.push({value,text:text(value)});
+    node={...node,options};
+  }
+  if(node.type==='selectField'&&value===''&&!node.options?.some(option=>option.value===''))node={...node,options:[{value:'',labelKey:'chooseOption'},...node.options||[]]};
   if(!['sheet.school','sheet.damage_type','sheet.category','sheet.subtype'].includes(node.path)||!node.options)return node;
   const collator=new Intl.Collator(locale,{sensitivity:'base',numeric:true});
-  return {...node,options:[...node.options].sort((left,right)=>collator.compare(t(left.labelKey||left.label),t(right.labelKey||right.label)))};
+  const [empty,rest]=[node.options.filter(option=>option.value===''),node.options.filter(option=>option.value!=='')];
+  return {...node,options:[...empty,...rest.sort((left,right)=>collator.compare(t(left.labelKey||left.label),t(right.labelKey||right.label)))]};
 }
 
 /** One sheet for library documents and copies embedded in an actor. It opens to read; the pencil shows every field. */
 export function itemEditor(env){
   const {doc,t,layout,type,button,changed:write,modifiers,resource}=env;
-  const field=(node,...args)=>env.field(itemFieldDefinition(node,t,env.locale),...args);
-  const changed=(path,value)=>{if(type==='weapon'&&path==='sheet.proficient')write('sheet.proficiencyMode','manual');write(path,value);};
+  const field=(node,owner,callback)=>{
+    const value=get(owner,node.path,''),common={doc,t,label:t(node.labelKey||'name'),value,disabled:env.canEdit===false,onChange:next=>callback(node.path,next)};
+    if(node.type==='choiceField')return choiceField({...common,locale:env.locale,kind:node.choices,key:node.path,onChange:entries=>callback(node.path,writeChoices(entries))});
+    if(node.type==='abilityField')return abilityField(common);
+    // Text these fields cannot express, such as "Self (15-foot cone)", stays editable as it was written.
+    if(node.type==='costField'&&readCost(value))return costField(common);
+    if(node.type==='rangeField'&&readRange(value))return rangeField({...common,named:node.named,far:node.far});
+    return env.field(['costField','rangeField'].includes(node.type)?{...node,type:'textField'}:itemFieldDefinition(node,t,env.locale,value),owner,callback);
+  };
+  const changed=(path,value)=>{
+    if(type==='weapon'&&path==='sheet.proficient')write('sheet.proficiencyMode','manual');
+    if(type==='weapon'&&path==='sheet.category')write('sheet.weaponGroup',value);
+    if(type==='feature'&&path==='sheet.source'&&FEATURE_SOURCES.includes(value))write('sheet.category',value==='other'?'':value);
+    if(type==='spell'&&path==='sheet.casting_time'){const kind=CASTING_TIMES.find(([stored])=>stored===value)?.[1];if(kind)write('sheet.actionType',kind);}
+    if(type==='spell'&&path==='sheet.duration'&&DURATIONS.includes(value)){const held=value.startsWith('Concentration');write('sheet.concentration',held);const box=root.querySelector('[data-gw5-path="sheet.concentration"]');if(box)box.checked=held;}
+    write(path,value);
+  };
   const root=el(doc,'section','gw5-item-editor');root.dataset.itemType=type;
-  const all=[];function collect(node){if(node.path||node.type==='resourceField')all.push(node.path==='sheet.attack_type'?{...node,labelKey:'weaponAttackType'}:node);else for(const child of node.children||[])collect(child);}collect(layout.body);
+  const all=[];function collect(node){if(node.edition&&node.edition!==env.edition()||node.legacy&&!get(env.data(),node.path,''))return;if(node.path||node.type==='resourceField')all.push(node.path==='sheet.attack_type'?{...node,labelKey:'weaponAttackType'}:node);else for(const child of node.children||[])collect(child);}collect(layout.body);
   if(type==='weapon')all.push({type:'selectField',path:'sheet.attack_ability',labelKey:'weaponAbility',options:[{value:'none',labelKey:'weaponAbilityManual'},{value:'auto',labelKey:'weaponAbilityAuto'},...['str','dex','con','int','wis','cha'].map(value=>({value,labelKey:{str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'}[value]}))]},{type:'checkboxField',path:'sheet.proficient',labelKey:'weaponProficient'});
   if(type==='spell')all.push({type:'textField',path:'sheet.healingFormula',labelKey:'healingFormula'},{type:'selectField',path:'sheet.spell_ability',labelKey:'spellAbility',options:[{value:'default',labelKey:'defaultSpellAbility'},...['str','dex','con','int','wis','cha'].map(value=>({value,labelKey:{str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'}[value]}))]});
   if(type==='effect')all.push({type:'selectField',path:'sheet.duration.expires',labelKey:'expiryTiming',options:[{value:'',labelKey:'expiryManual'},{value:'start',labelKey:'expiryStart'},{value:'end',labelKey:'expiryEnd'}]});
@@ -42,9 +69,9 @@ export function itemEditor(env){
     effect:[['itemEffectSetup',['sheet.category','sheet.duration.type','sheet.duration.value','sheet.duration.expires','sheet.concentration']]],
     feat:[['itemRequirements',['sheet.prerequisite']]],
     feature:[['itemFeatureSetup',['sheet.source','sheet.level',...all.filter(node=>node.type==='resourceField'),'sheet.recharge']]],
-    race:[['itemAncestry',['sheet.subrace','sheet.size','sheet.speed','sheet.languages','sheet.asi','sheet.age_alignment']]],
-    background:[['itemTraining',['sheet.skill_proficiencies','sheet.tool_proficiencies','sheet.languages','sheet.equipment','sheet.feature_name']]],
-    class:[['itemClassSetup',['sheet.hit_die','sheet.primary_ability','sheet.saving_throws','sheet.spellcasting_ability']],['itemTraining',['sheet.armor_proficiencies','sheet.weapon_proficiencies','sheet.tool_proficiencies','sheet.skills']]],
+    race:[['itemAncestry',['sheet.subrace','sheet.age_alignment','sheet.size','sheet.senses.darkvision','sheet.ability_bonuses','sheet.ability_points','sheet.asi']],['itemMovement',['sheet.speed','sheet.movement.fly','sheet.movement.swim','sheet.movement.climb','sheet.movement.burrow']],['itemTraining',['sheet.languages','sheet.language_count','sheet.skill_proficiencies','sheet.damage_resistances']]],
+    background:[['itemTraining',['sheet.skill_proficiencies','sheet.tool_proficiencies','sheet.languages','sheet.language_count','sheet.ability_options','sheet.equipment','sheet.feature_name']]],
+    class:[['itemClassSetup',['sheet.hit_die','sheet.primary_ability','sheet.saving_throws','sheet.spellcasting_ability','sheet.spellcasting.progression']],['itemTraining',['sheet.armor_proficiencies','sheet.weapon_proficiencies','sheet.tool_proficiencies','sheet.skills','sheet.skill_count']]],
   };
   const own=node=>node.path||node.valuePath;
   /** Every field once, in the order of its group. Whatever a layout adds later lands in the last group. */
@@ -53,7 +80,7 @@ export function itemEditor(env){
     for(const [label,paths,cls]of groups[type]||[])take(label,paths,cls);
     take('itemOtherDetails',all.filter(node=>node.type!=='modifierBuilder'));return result;
   }
-  function valueLabel(path){const value=get(env.data(),path,'');if(path==='sheet.range'&&value)return rangeText(t,value);if(path==='sheet.category'&&value&&type!=='weapon'&&type!=='effect')return categoryText(t,value);if(['sheet.primary_ability','sheet.spellcasting_ability'].includes(path)&&typeof value==='string'&&value&&!definitions.get(path)?.options)return abilitiesText(t,value);if(type==='spell'&&value){if(path==='sheet.casting_time')return castingText(t,env.data().sheet||env.data());if(path==='sheet.duration'&&typeof value==='string')return durationText(t,value);}const choice=definitions.get(path)?.options?.find(option=>option.value===value);if(choice)return t(choice.labelKey||choice.label);if(typeof value==='boolean')return value?t('yes'):t('no');if(path==='sheet.uses'&&value&&typeof value==='object')return t('usesValue',{value:numeric(value.value),max:numeric(value.max)});if(path==='sheet.duration'&&value&&typeof value==='object')return value.type==='permanent'?t('permanent'):`${numeric(value.value)} ${t({rounds:'rounds',minutes:'minutes',session:'session'}[value.type]||'rounds')}`;if(path==='sheet.level'&&type==='spell'&&numeric(value)===0)return t('cantrips');if(path==='sheet.weight')return `${numeric(value)} ${t('weightUnit')}`;return String(value||value===0?value:'—');}
+  function valueLabel(path){const value=get(env.data(),path,'');if(path==='sheet.range'&&value)return rangeText(t,value);if(path==='sheet.category'&&value&&type!=='weapon'&&type!=='effect')return categoryText(t,value);const own=definitions.get(path);if(own?.type==='choiceField')return choicesText(own.choices,value,t)||'—';if(own?.type==='abilityField')return abilityBonusText(value,t)||'—';if(type==='spell'&&value){if(path==='sheet.casting_time')return castingText(t,env.data().sheet||env.data());if(path==='sheet.duration'&&typeof value==='string')return durationText(t,value);}const choice=definitions.get(path)?.options?.find(option=>option.value===value);if(choice)return t(choice.labelKey||choice.label);if(typeof value==='boolean')return value?t('yes'):t('no');if(path==='sheet.uses'&&value&&typeof value==='object')return t('usesValue',{value:numeric(value.value),max:numeric(value.max)});if(path==='sheet.duration'&&value&&typeof value==='object')return value.type==='permanent'?t('permanent'):`${numeric(value.value)} ${t({rounds:'rounds',minutes:'minutes',session:'session'}[value.type]||'rounds')}`;if(path==='sheet.level'&&type==='spell'&&numeric(value)===0)return t('cantrips');if(path==='sheet.weight')return `${numeric(value)} ${t('weightUnit')}`;return String(value||value===0?value:'—');}
   const empty=path=>{const value=get(env.data(),path,'');return value===''||value===0||value===false||value===null||['none','default','manual','0'].includes(value)||typeof value==='object'&&path==='sheet.uses'&&!numeric(value.max)||valueLabel(path)==='—';};
   const damageName=id=>{const key=id&&'damageType'+id[0].toUpperCase()+id.slice(1);return key&&t(key)!==key?t(key).toLocaleLowerCase(env.locale):'';};
   function heading(){
@@ -103,7 +130,7 @@ export function itemEditor(env){
     for(const node of descriptions){const wrap=field(node,env.data(),changed);wrap.classList.add('gw5-item-text');narrative.append(wrap);}
     for(const {label,nodes,cls}of sections()){
       const section=box(label,cls),fields=el(doc,'div','gw5-item-field-grid');
-      for(const node of nodes){const rendered=node.type==='resourceField'?resource(node):field(node,env.data(),changed);if(node.type==='textArea'||node.type==='resourceField')rendered.classList.add('gw5-item-field-wide');if(['sheet.attack_ability','sheet.materials'].includes(node.path))rendered.classList.add('gw5-item-field-wide');fields.append(rendered);}
+      for(const node of nodes){const rendered=node.type==='resourceField'?resource(node):field(node,env.data(),changed);if(['textArea','resourceField','choiceField','abilityField'].includes(node.type)||node.type==='rangeField'&&node.named||node.path==='sheet.spell_ability')rendered.classList.add('gw5-item-field-wide');if(['sheet.attack_ability','sheet.materials'].includes(node.path))rendered.classList.add('gw5-item-field-wide');fields.append(rendered);}
       section.append(fields);grid.append(section);
     }
     nodes.push(narrative,grid);

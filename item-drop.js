@@ -66,7 +66,7 @@ export function equippedItems(draft,path,id,value){
 export function ownedItem(item,draft){
   const quantity=Number(item.data?.quantity);
   const slot=armorSlot(item),equipped=!!draft&&!!slot&&!equippedArmor(draft,slot);
-  return {id:crypto.randomUUID(),source:item.id,name:item.name,type:item.type,data:structuredClone(item.data),quantity:Number.isFinite(quantity)?Math.max(1,Math.min(1000000,quantity)):1,equipped,attuned:false,prepared:false,enabled:true};
+  return {id:crypto.randomUUID(),source:item.id,name:item.name,type:item.type,data:structuredClone(item.data),quantity:Number.isFinite(quantity)?Math.max(1,Math.min(1000000,quantity)):1,...item.origin==='table'?{origin:'table'}:{},equipped,attuned:false,prepared:false,enabled:true};
 }
 
 export function attunedItems(draft,path,id,value){

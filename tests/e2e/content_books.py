@@ -121,6 +121,7 @@ class Builder:
 
     def create(self, species, background, class_name, wanted=()):
         self.sheet.locator('[data-gw5-character-action=create]').click()
+        self.page.locator('[data-gw5-creation=guided]').click()
         expect(self.window.locator('select[name=builderSpecies]')).to_be_visible(timeout=30000)
         for field, text in (('builderSpecies', species), ('builderBackground', background), ('builderClass', class_name)):
             self.pick(field, text)

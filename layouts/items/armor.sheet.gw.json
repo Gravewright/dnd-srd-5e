@@ -85,7 +85,7 @@
             "labelKey": "dnd5e.ui.peso"
           },
           {
-            "type": "textField",
+            "type": "costField",
             "path": "sheet.cost",
             "labelKey": "dnd5e.ui.custo"
           }

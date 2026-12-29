@@ -1,5 +1,5 @@
 import {ABILITIES} from './rules.js';
-import {sourceName} from './content-sources.js';
+import {TABLE_ITEMS,sourceName} from './content-sources.js';
 import {chooseAdvancement} from './advancement-ui.js';
 import {canCreateCharacter,createCharacterBuildSession,characterClasses,levelUpStatus,planCharacterLevelUp} from './character-builder.js';
 import {createAbilityEditor,ABILITY_ERRORS} from './character-abilities-ui.js';
@@ -68,12 +68,13 @@ function openBuilder({doc,t,modal,draft,edition=draft.rulesEdition||'2014',sourc
       if(mode==='create'){
         for(const [type,key] of [['race','builderSpecies'],['background','builderBackground'],['class','builderClass']]){
           const values=entries.filter(entry=>entry.type===type).map(entry=>[referenceKey(entry),entryLabel(entry)]),select=selectField(key,values);
-          select.value=selected[type];select.onchange=()=>{selected[type]=select.value;};choices[type]=select;
+          select.value=selected[type];select.required=type==='class'||values.length>0;select.onchange=()=>{selected[type]=select.value;};choices[type]=select;
           if(!values.length)form.append(node(doc,'p','gw5-notice',t('builderEmptyCategory',{category:t(key)})));
         }
         form.append(abilityEditor.element);
       }else{
         const status=levelUpStatus(original),values=[];
+        for(const parent of status.classes)if(parent.item.origin==='table'&&!entries.some(entry=>entry.type==='class'&&[parent.source,parent.item.id].includes(entry.id)))entries.push({id:parent.source,packId:TABLE_ITEMS,name:parent.item.name,type:'class',kind:'item'});
         for(const parent of status.classes){const entry=entries.find(entry=>entry.type==='class'&&(entry.id===parent.source||entry.id===parent.item.id));if(entry)values.push(['existing:'+parent.id,t('builderExistingClass',{name:parent.item.name,level:parent.level+1})]);}
         for(const entry of entries.filter(entry=>entry.type==='class'&&!status.classes.some(parent=>parent.source===entry.id||parent.item.id===entry.id)))values.push(['new:'+referenceKey(entry),t('builderNewClass',{name:entryLabel(entry)})]);
         const select=selectField('builderClass',values);select.value=levelSelection;select.onchange=()=>{levelSelection=select.value;};choices.level=select;
@@ -87,7 +88,7 @@ function openBuilder({doc,t,modal,draft,edition=draft.rulesEdition||'2014',sourc
         notice.textContent='';setBusy(true);
         try{
           if(mode==='create'){
-            const selections=Object.fromEntries(Object.entries(choices).map(([type,select])=>[type,reference(entries.find(entry=>referenceKey(entry)===select.value))]));
+            const selections=Object.fromEntries(Object.entries(choices).map(([type,select])=>[type,type!=='class'&&!entries.some(entry=>entry.type===type)?null:reference(entries.find(entry=>referenceKey(entry)===select.value))]));
             const abilities=abilityEditor.selection(),key=JSON.stringify({selections,...abilities});if(sessionKey!==key){session=createCharacterBuildSession({draft:original,...abilities,selections,sources,choose:resolveChoices,edition,role,canEdit,signal:lifetime.signal,normalize,onStep:({type,stage,total})=>loading({current:stage,total,name:entries.find(entry=>referenceKey(entry)===choices[type].value)?.name})});sessionKey=key;}
             proposal=await session.run();
           }else{

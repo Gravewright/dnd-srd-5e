@@ -14,19 +14,34 @@
         "labelKey": "dnd5e.ui.nome"
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.skill_proficiencies",
+        "choices": "skills",
         "labelKey": "dnd5e.ui.proficiencias.em.pericias"
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.tool_proficiencies",
+        "choices": "tools",
         "labelKey": "dnd5e.ui.proficiencias.em.ferramentas"
       },
       {
-        "type": "textField",
+        "type": "choiceField",
         "path": "sheet.languages",
+        "choices": "languages",
         "labelKey": "dnd5e.ui.idiomas"
+      },
+      {
+        "type": "numberField",
+        "path": "sheet.language_count",
+        "labelKey": "languageCount"
+      },
+      {
+        "type": "choiceField",
+        "path": "sheet.ability_options",
+        "choices": "abilities",
+        "labelKey": "dnd5e.ui.aumento.de.atributos",
+        "edition": "2024"
       },
       {
         "type": "textArea",

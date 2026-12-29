@@ -6,10 +6,25 @@ export function skillAbility(d,skill,override) {
   const ability=ABILITIES.includes(override)?override:get(d,`skills.${skill}.ability`);
   return ABILITIES.includes(ability)?ability:SKILLS[skill];
 }
+export const jackOfAllTrades=d=>(Array.isArray(d.features)?d.features:[]).some(item=>item?.data?.identifier==='jack-of-all-trades'&&item.enabled!==false&&item.data.enabled!==false&&matchesEdition(item.data,d.rulesEdition||'2014'));
+/** How a skill is trained: 'expert', 'trained', 'half' (Jack of All Trades, or marked by hand) or 'none'. */
+export function skillRank(d,skill){
+  if(get(d,`skills.${skill}.expert`,false))return 'expert';
+  if(get(d,`skills.${skill}.prof`,false))return 'trained';
+  return get(d,`skills.${skill}.half`,false)||jackOfAllTrades(d)?'half':'none';
+}
+/** The part of the proficiency bonus a skill receives; half is rounded down. */
+export function skillProficiency(d,skill){
+  const bonus=numeric(d.prof);return {expert:bonus*2,trained:bonus,half:Math.floor(bonus/2),none:0}[skillRank(d,skill)];
+}
+/** In SRD 5.1 Jack of All Trades reaches every ability check, initiative included; in SRD 5.2.1 only skills. */
+export function untrainedCheckBonus(d){
+  return (d.rulesEdition||'2014')==='2014'&&jackOfAllTrades(d)?Math.floor((2+Math.floor((Math.max(1,Math.min(20,Math.trunc(numeric(d.level,1))))-1)/4))/2):0;
+}
 export function skillModifier(d,skill,override) {
-  const ability=skillAbility(d,skill,override),multiplier=get(d,`skills.${skill}.expert`,false)?2:get(d,`skills.${skill}.prof`,false)?1:0;
+  const ability=skillAbility(d,skill,override);
   const modifier=get(d,`abilities.${ability}.mod`,null);
-  return (modifier===null?mod(effectiveAbilityScore(d,ability)):numeric(modifier))+numeric(d.prof)*multiplier+numeric(get(d,`skills.${skill}.adjustment`,0));
+  return (modifier===null?mod(effectiveAbilityScore(d,ability)):numeric(modifier))+skillProficiency(d,skill)+numeric(get(d,`skills.${skill}.adjustment`,0));
 }
 const blocked = new Set(['__proto__','prototype','constructor']);
 export const CONDITIONS=['blinded','charmed','deafened','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious','surprised'];
@@ -444,11 +459,11 @@ export function derive(raw, type, schema, edition) {
     d[`passive_${skill}`]=10+flatModifiers(modifiers(d,['roll.check',`roll.skill.${skill}`]),get(d,`skills.${skill}.mod`,0),d)+(context.advantage!==context.disadvantage?(context.advantage?5:-5):0);
   }
   const dex = get(d,'abilities.dex.mod',0);
-  d.init = dex + numeric(d.init_misc) - (edition === '2024' ? d.exhaustion*2 : 0);
+  d.init = dex + numeric(d.init_misc) + untrainedCheckBonus(d) - (edition === '2024' ? d.exhaustion*2 : 0);
   // `mod` values feed roll formulas, which append active modifiers themselves.
   // `bonus` values add those same flat modifiers for display, e.g. a Ring of Protection.
   for (const ability of ABILITIES) {
-    set(d,`abilities.${ability}.checkBonus`,get(d,`abilities.${ability}.mod`,0)+flatBonus(d,['roll.check',`roll.check.${ability}`]));
+    set(d,`abilities.${ability}.checkBonus`,get(d,`abilities.${ability}.mod`,0)+untrainedCheckBonus(d)+flatBonus(d,['roll.check',`roll.check.${ability}`]));
     set(d,`saves.${ability}.bonus`,get(d,`saves.${ability}.mod`,0)+flatBonus(d,['roll.save',`roll.save.${ability}`]));
   }
   for (const skill of Object.keys(SKILLS)) set(d,`skills.${skill}.bonus`,get(d,`skills.${skill}.mod`,0)+flatBonus(d,['roll.check',`roll.skill.${skill}`]));
@@ -701,7 +716,7 @@ export function rollFormula(action,d,options={}) {
   if (d20 && advantage !== disadvantage) formula = formula.replace('1d20',advantage ? '2d20kh1' : '2d20kl1');
   // Initiative already includes the edition-specific exhaustion penalty.
   const exhaustion = d20 && edition === '2024' && action.id !== 'roll.initiative' ? numeric(d.exhaustion)*2 : 0;
-  const extra = numeric(extraModifier)-exhaustion;
+  const extra = numeric(extraModifier)-exhaustion+(/^roll\.check\.(?:str|dex|con|int|wis|cha)$/.test(action.id||'')?untrainedCheckBonus(d):0);
   if (extra) formula += ` + (${extra})`;
   for(const change of active) {
     if(change.operation==='add')formula+=` + (${modifierValue(change,d)})`;

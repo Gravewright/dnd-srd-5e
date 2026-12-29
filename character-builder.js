@@ -55,7 +55,9 @@ function checkGeneration(sources,generation){if(generation!==undefined&&sources.
 export function createCharacterBuildSession({draft,scores,abilityMethod='standard',rolledScores=[],selections,sources,choose,edition='2014',role='gm',canEdit=true,signal,normalize,onStep}){
   if(!canEdit)fail('builder_readonly');
   if(!canCreateCharacter(draft))fail('builder_not_empty');
-  const refs=['race','background','class'].map(type=>{
+  // `null` says that no source has a species or a background; the class is always needed.
+  const types=['race','background','class'].filter(type=>type==='class'||selections?.[type]!==null);
+  const refs=types.map(type=>{
     const reference=selections?.[type];if(!reference?.packId||!reference?.id)fail('builder_invalid_source');
     return {packId:reference.packId,id:reference.id};
   });
@@ -64,12 +66,12 @@ export function createCharacterBuildSession({draft,scores,abilityMethod='standar
   async function run(){
     if(finished||cancelled(signal))return null;
     while(stage<refs.length){
-      const type=['race','background','class'][stage];onStep?.({type,stage:stage+1,total:3});
+      const type=types[stage];onStep?.({type,stage:stage+1,total:types.length});
       const item=await sources.read(refs[stage],{edition});
       if(cancelled(signal))return null;checkGeneration(sources,generation);validateItem(item,type,edition);
       const catalog=await sources.catalog({draft:clone(data),item,operation:'drop',options:{level:1}});
       if(cancelled(signal))return null;checkGeneration(sources,generation);
-      const plan=await choose({draft:clone(data),item,catalog,signal,options:{type:'character',edition,role,canEdit,classLevel:1,promptLevel:false},stage:stage+1,total:3});
+      const plan=await choose({draft:clone(data),item,catalog,signal,options:{type:'character',edition,role,canEdit,classLevel:1,promptLevel:false},stage:stage+1,total:types.length});
       if(!plan||cancelled(signal)){finished=true;return null;}
       if(plan.choices?.length)fail('builder_unresolved');
       data=clone(plan.data);plans.push(clone(plan));stage++;
@@ -94,8 +96,9 @@ export async function planCharacterLevelUp({draft,selection,sources,choose,editi
   const generation=sources.generation;
   if(cancelled(signal))return null;
   const reference=selection?.reference;if(!reference?.packId||!reference?.id)fail('builder_invalid_source');
-  const visible=await sources.read(reference,{edition});if(cancelled(signal))return null;checkGeneration(sources,generation);validateItem(visible,'class',edition);
   const parent=selection.parentId?status.classes.find(candidate=>candidate.id===selection.parentId):null;
+  // A class written at the table advances from the copy the character carries, even when its player cannot open the item.
+  const visible=parent?.item.origin==='table'?parent.item:await sources.read(reference,{edition});if(cancelled(signal))return null;checkGeneration(sources,generation);validateItem(visible,'class',edition);
   if(selection.parentId&&(!parent||parent.source!==reference.id&&parent.item.id!==reference.id))fail('builder_invalid_source');
   const item=parent?parent.item:visible;
   const identity=value=>value.data?.classIdentifier||value.data?.identifier||value.id;

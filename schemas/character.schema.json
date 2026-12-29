@@ -290,6 +290,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -315,6 +319,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -346,6 +354,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -371,6 +383,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -402,6 +418,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -427,6 +447,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -458,6 +482,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -483,6 +511,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -514,6 +546,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -539,6 +575,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -570,6 +610,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -595,6 +639,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -626,6 +674,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -651,6 +703,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -682,6 +738,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -707,6 +767,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
@@ -738,6 +802,10 @@
               "type": "boolean",
               "default": false
             },
+            "half": {
+              "type": "boolean",
+              "default": false
+            },
             "mod": {
               "type": "number",
               "readOnly": true
@@ -763,6 +831,10 @@
               "default": false
             },
             "expert": {
+              "type": "boolean",
+              "default": false
+            },
+            "half": {
               "type": "boolean",
               "default": false
             },
