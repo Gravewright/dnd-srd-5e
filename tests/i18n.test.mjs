@@ -107,7 +107,7 @@ test('real system activation registers translations for mounts and reopening, th
     assets:{json:async path=>{assert.equal(path,'system.json');return {schemas:{},layouts:{},actions:{},locales:catalogs};}}});
   globalThis.document={getElementById:()=>null};t.after(()=>{delete globalThis.document;});
   await system.setup(api);t.after(stop);
-  assert.deepEqual(styles,['styles.css','board.css','tracker.css','window.css'],'A later file may override an earlier one.');
+  assert.deepEqual(styles,['styles.css','board.css','tracker.css'],'A later file may override an earlier one.');
   assert.ok(watched.includes('compendiums'));
   assert.deepEqual(added.map(row=>[row.name,row.styles]),['sheet.replace','combat.replace','tokens.addSection','settings.addSection']
     .map(name=>[name,['styles.css','board.css','tracker.css']]));

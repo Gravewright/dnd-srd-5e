@@ -497,7 +497,7 @@ export async function mountSheet({root,context,api,signal,storage,sheet}, system
   }
   if(!isItem){
     const destination=item=>itemDestination(layout,item,{edition,role:context.role,canEdit:view.canEdit});
-    const surface=root.closest('.gw-window')||root;
+    const surface=sheet?.root||root;
     surface.addEventListener('dragover',event=>{
       if(!view.canEdit||builderBusy||!acceptsItemDrop(event.dataTransfer))return;
       event.preventDefault();event.dataTransfer.dropEffect='copy';

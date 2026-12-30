@@ -79,11 +79,6 @@ export function createActivityUI(host,system){
     return next;
   }
   /** The native windows of these sheets, out of the way while somebody aims at the map. */
-  async function clearView(doc,task){
-    const windows=[...doc.querySelectorAll('.gw-window')].filter(node=>node.querySelector('.gw5-sheet')),before=windows.map(node=>node.style.visibility);
-    for(const node of windows)node.style.visibility='hidden';
-    try{return await task();}finally{windows.forEach((node,index)=>{node.style.visibility=before[index];});}
-  }
   async function open({doc,source,collection,item,id,spell,casting,direct=false,options:preset={},failure=null}){
     const {window,body}=modal(doc,id?t('activityContinue'):spell?.name||item?.name||t('useActivity')),notice=noticeFor(doc);
     body.append(notice);
@@ -280,7 +275,7 @@ export function createActivityUI(host,system){
         const {id,source:{sceneId},area:before}=action,{template}=activity;let cause=null;
         window.close();
         try{
-          const placed=await clearView(doc,()=>system.areas.place({sceneId,casterId:own?.id||null,template,steps:raised?numeric(action.options.slotLevel)-numeric(item?.data?.level):0,range:template.self?null:rangeFeet(item?.data?.range)}));
+          const placed=await api.screen.aside(()=>system.areas.place({sceneId,casterId:own?.id||null,template,steps:raised?numeric(action.options.slotLevel)-numeric(item?.data?.level):0,range:template.self?null:rangeFeet(item?.data?.range)}));
           if(placed){
             if(before?.markers.length)await system.areas.remove(sceneId,before.markers);
             const markers=await system.areas.show(sceneId,placed.markers,{title:activity.label,secret:own?.hidden===true});

@@ -20,8 +20,8 @@ const SYSTEM_ID='gravewright.5e-srd';
 export default {
   async setup(api){
     const {signal,storage}=api,t=(key,args)=>api.i18n.t(key,args);
-    const [{schemas,layouts,locales,actions},[styles,board,tracker,frame]]=await Promise.all([
-      api.assets.json('system.json'),loadStyles(api,['styles.css','board.css','tracker.css','window.css'])]);
+    const [{schemas,layouts,locales,actions},[styles,board,tracker]]=await Promise.all([
+      api.assets.json('system.json'),loadStyles(api,['styles.css','board.css','tracker.css'])]);
     api.i18n.register(locales);
     const host={api,signal,storage};
     const system={schemas,layouts,actions,listeners:new Set(),t,styles:[styles,board,tracker]};
@@ -50,7 +50,7 @@ export default {
 
     api.sheet.replace((root,sheet)=>{
       const {kind,actor,item,token}=sheet,{signal,end}=lifetime(api),view={...(item||actor),data:sheet.data,canEdit:sheet.canEdit};
-      const window=sheet.root.closest('.gw-window,.item-sheet');if(window)frame.applyTo(window);
+      sheet.size(kind==='item'?{width:620,height:'content'}:{width:840,height:720});
       const context={itemId:item?.id,actorId:actor?.id,actorType:actor?.type,tokenId:token?.id,role:api.me.role};
       // A sheet that cannot be drawn says why; the next one still opens.
       void mountSheet({root,context,api,signal,storage,sheet},system,kind==='item',view).catch(error=>{
