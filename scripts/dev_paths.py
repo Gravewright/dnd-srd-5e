@@ -20,7 +20,7 @@ def require_module_api(host):
     """Refuse a host whose module API this package was not written for."""
     version = module_api(host)
     if version.split('.')[:2] != ['1', '0']:
-        raise SystemExit(f'This system needs module API 1.0 (Gravewright 0.5.3 or newer); {host} has {version}.')
+        raise SystemExit(f'This system needs module API 1.0 (Gravewright 0.6.0 or newer); {host} has {version}.')
     return host
 
 

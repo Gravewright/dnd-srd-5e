@@ -1,6 +1,6 @@
 {
   "name": "gravewright-5e-srd",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "DnD 5e SRD for Gravewright VTT",
   "private": true,
   "type": "module",
