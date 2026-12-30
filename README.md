@@ -1,8 +1,8 @@
 # DnD 5e SRD
 
-A fifth-edition game system for Gravewright VTT, with **2014 / SRD 5.1** and **2024 / SRD 5.2.1** rules. **0.3.2 Alpha**.
+A fifth-edition game system for Gravewright VTT, with **2014 / SRD 5.1** and **2024 / SRD 5.2.1** rules. **0.3.3 Alpha**.
 
-[Português brasileiro](README.pt-BR.md) · [Marketplace](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.3.2) · [Download ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.2) · [Release notes](docs/releases/0.3.2.md) · [Report an issue](https://github.com/Gravewright/dnd-srd-5e/issues)
+[Português brasileiro](README.pt-BR.md) · [Marketplace](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.3.3) · [Download ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.3) · [Release notes](docs/releases/0.3.3.md) · [Report an issue](https://github.com/Gravewright/dnd-srd-5e/issues)
 
 One package brings character, monster and item sheets, SRD compendiums, guided character creation, a turn order and automation for both editions.
 
@@ -12,17 +12,17 @@ This is an independent project, not affiliated with or endorsed by Wizards of th
 
 | Component | Version |
 | --- | --- |
-| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases) | **0.5.0 or newer** |
+| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases) | **0.5.3 or newer** |
 | [Translator](https://github.com/Gravewright/translator), for Portuguese or Spanish | **0.1.8 or newer** |
 
 ## Install
 
 1. The host owner opens **Systems → Install system** and installs **DnD 5e SRD** from the Marketplace.
 2. Create a table with **DnD 5e SRD**. In an existing table, select the version in **Settings → Extensions** and reload the open pages.
-3. The GM chooses the edition in **Settings → System → Customize → Rules edition**. The default is 2014.
+3. The GM chooses the edition in **Settings → Preferences → DnD 5e SRD settings → Rules edition**. The default is 2014.
 4. For Portuguese or Spanish, turn on Translator in the table. Each user chooses the language in **Settings → Preferences**.
 
-To install from a file, download the ZIP from the [release](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.2), check its SHA-256 and use **Systems → Install system → Install from ZIP**.
+To install from a file, download the ZIP from the [release](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.3), check its SHA-256 and use **Systems → Install system → Install from ZIP**.
 
 ## Rules edition
 
@@ -46,7 +46,7 @@ HP, resources, equipment, prepared spells, coins, XP, conditions and notes are e
 - A table without the SRD or a content module can create its own races, backgrounds, classes, equipment and spells in **Items**. Guided creation and level up use them, and they can be dropped on the sheet.
 - Abilities use the standard array, 4d6 rolls, 27-point buy or values agreed with the GM.
 - **Level Up** adds one class level, up to 20, including a new multiclass. It needs a class from a compendium or from the table's items.
-- **Character sources**, in **Customize**, has one checkbox for the SRD of each edition, one for each installed content module, one for table compendiums and one for the table's items. Everything selected can be used together. A character that uses something from a source needs that source selected to level up.
+- **Character sources**, in **DnD 5e SRD settings**, has one checkbox for the SRD of each edition, one for each installed content module, one for table compendiums and one for the table's items. Everything selected can be used together. A character that uses something from a source needs that source selected to level up.
 - Dropping a compendium item on a sheet makes an independent copy.
 
 A content module appears in the list when it brings item compendiums and accepts this system's version. Items without an edition work in both.
@@ -111,10 +111,10 @@ In an [issue report](https://github.com/Gravewright/dnd-srd-5e/issues), include 
 
 ## Develop
 
-Requires **Node.js 22+**, **Python 3.14+**, [uv](https://docs.astral.sh/uv/) and a separate, unchanged checkout of **VTT 0.5.0**. There are no npm dependencies.
+Requires **Node.js 22+**, **Python 3.14+**, [uv](https://docs.astral.sh/uv/) and a separate, unchanged checkout of **VTT 0.5.3**. There are no npm dependencies.
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
+git clone --branch v0.5.3 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
 export GRAVEWRIGHT_TEST_HOST_ROOT="$(realpath ../gravewright)"
 uv sync --project "$GRAVEWRIGHT_TEST_HOST_ROOT" --locked
 python scripts/validate_locales.py

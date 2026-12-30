@@ -416,11 +416,9 @@ test('simultaneous GM claims advance once and never share another owner private 
   assert.equal(value.public().completed.length,1);
 });
 
-test('GM-only phases and legacy guard do not block owners from editing their resources',async()=>{
-  const value=fixture(),player=value.controller({user:'player',gm:false}),blocked=value.controller({
-    compatibility:{assertReady:async()=>{throw error('legacy-server-active');}}});
+test('GM-only phases do not block owners from editing their resources',async()=>{
+  const value=fixture(),player=value.controller({user:'player',gm:false});
   await assert.rejects(player.next(),{code:'permission_denied'});
-  await assert.rejects(blocked.next(),{code:'legacy-server-active'});
   await player.setResource(value.native.combatants[0],'bar_1','-3');assert.equal(value.docs.get('hero').data.bars.bar_1.value,17);
   assert.equal(value.count('combat','nextTurn'),0);
 });

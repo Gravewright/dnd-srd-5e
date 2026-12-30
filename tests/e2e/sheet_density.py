@@ -233,7 +233,7 @@ def main():
                             if args.expanded:expand_window(page,window,view)
                         else:
                             width=int(sample)
-                            window.evaluate('(el,width)=>{el.style.width=width+"px";el.style.left="8px";el.style.top="8px";el.style.maxHeight="960px";el.style.height="auto";}',width)
+                            window.evaluate('(el,{width,height})=>{el.style.width=width+"px";el.style.left="8px";el.style.top="8px";el.style.maxHeight="960px";el.style.height=height;}',{'width':width,'height':'960px' if kind=='actor' else 'auto'})
                         for tab in tabs:
                             show(sheet,tab)
                             if args.expand_details:sheet.locator('.gw5-lines .gw5-chevron[aria-expanded=false]').evaluate_all('(els)=>els.forEach(el=>el.click())')

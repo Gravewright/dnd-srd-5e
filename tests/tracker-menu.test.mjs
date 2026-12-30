@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountTracker} from '../tracker.js';
 import {fixture} from './combat-fixture.mjs';
+import {changing} from './support/module-api.mjs';
 
 class Target {
   constructor(){this.listeners=new Map();}
@@ -57,22 +58,19 @@ function event(type,target,extra={}) {
 }
 async function until(predicate){for(let count=0;count<300;count++){if(predicate())return;await new Promise(setImmediate);}assert.fail('Tracker did not settle.');}
 async function mount() {
-  const value=fixture(),client=value.client(),doc=new Target(),view=new Target(),abort=new AbortController(),events=new Map();
+  const value=fixture(),client=value.client(),doc=new Target(),view=new Target(),abort=new AbortController(),opened=[];
   Object.assign(view,{innerWidth:390,innerHeight:400});Object.assign(doc,{defaultView:view,activeElement:null});
   doc.createElement=tag=>new Element(doc,tag);doc.createTextNode=text=>{const node=new Element(doc,'text');node._text=String(text);return node;};
   doc.createElementNS=(namespace,tag)=>{const node=doc.createElement(tag);node.namespaceURI=namespace;return node;};
   doc.body=doc.createElement('body');const root=doc.createElement('root');doc.body.append(root);
-  const api={...client.api,i18n:{t:key=>key,onChange:()=>()=>{}},events:{on:(type,listener)=>{
-    if(!events.has(type))events.set(type,new Set());events.get(type).add(listener);return ()=>events.get(type).delete(listener);
-  }}};
+  const {api,actorUpdates,emit}=changing({...client.api,sheet:{open:id=>opened.push(id)},i18n:{t:key=>key,onChange:()=>()=>{}}});
   const dispose=await mountTracker({root,api,storage:client.storage,context:{sceneId:'scene'},signal:abort.signal},
-    {compatibility:{...client.compatibility,current:{state:'absent'},subscribe:()=>()=>{}}});
+    {actorUpdates});
   const trigger=id=>nodes(root).find(node=>node.dataset.gw5CombatMenu===id);
   const popup=()=>nodes(doc.body).find(node=>node.className.split(' ').includes('gw5-combat-menu'));
-  return {value,doc,view,root,trigger,popup,
+  return {value,doc,view,root,trigger,popup,opened,emit,
     open(id='enemy'){const node=trigger(id);node.rect={left:340,right:364,top:350,bottom:374,width:24,height:24};node.onclick(event('click',node));return node;},
     action:name=>nodes(doc.body).find(node=>node.dataset.gw5CombatAction===name),
-    emit:type=>{for(const listener of events.get(type)||[])listener();},
     busy:()=>nodes(root).some(node=>node.getAttribute('aria-busy')==='true'),
     dispose:()=>{abort.abort();dispose();}};
 }
@@ -81,7 +79,7 @@ test('combatant actions escape the scrolling panel, clamp to the viewport and in
   const panel=await mount();
   try {
     const trigger=panel.open(),popup=panel.popup();
-    assert.equal(popup.parentElement,panel.doc.body);
+    assert.equal(popup.parentElement.parentElement,panel.doc.body);
     assert.equal(panel.root.contains(popup),false);
     assert.equal(trigger.getAttribute('aria-expanded'),'true');
     const left=parseFloat(popup.style.left),top=parseFloat(popup.style.top),box=popup.getBoundingClientRect();
@@ -153,5 +151,14 @@ test('queued scroll-into-view notifications preserve the popup while subsequent 
     assert.equal(panel.popup(),undefined);
     panel.open();panel.view.scrollY=121;panel.doc.dispatchEvent(event('scroll',panel.doc));
     assert.equal(panel.popup(),undefined);
+  } finally {panel.dispose();}
+});
+
+test('a combatant opens the window of its own sheet, by token when it has one',async()=>{
+  const panel=await mount();
+  try {
+    panel.open('enemy');const open=panel.action('token/sheet');open.onclick(event('click',open));
+    await until(()=>!panel.busy());
+    assert.deepEqual(panel.opened,[{token:'enemy'}]);assert.equal(panel.popup(),undefined);
   } finally {panel.dispose();}
 });

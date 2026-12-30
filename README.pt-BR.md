@@ -1,8 +1,8 @@
 # DnD 5e SRD
 
-Sistema de quinta edição para o Gravewright VTT, com as regras de **2014 / SRD 5.1** e **2024 / SRD 5.2.1**. **0.3.2 Alpha**.
+Sistema de quinta edição para o Gravewright VTT, com as regras de **2014 / SRD 5.1** e **2024 / SRD 5.2.1**. **0.3.3 Alpha**.
 
-[English](README.md) · [Marketplace](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.3.2) · [Baixar ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.2) · [Notas da versão](docs/releases/0.3.2.md) · [Reportar problema](https://github.com/Gravewright/dnd-srd-5e/issues)
+[English](README.md) · [Marketplace](https://github.com/Gravewright/marketplace/releases/tag/gravewright.5e-srd-v0.3.3) · [Baixar ZIP](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.3) · [Notas da versão](docs/releases/0.3.3.md) · [Reportar problema](https://github.com/Gravewright/dnd-srd-5e/issues)
 
 Um pacote só reúne fichas de personagem, monstro e item, compêndios do SRD, criação guiada de personagem, ordem de turnos e automação para as duas edições.
 
@@ -12,17 +12,17 @@ Projeto independente, sem afiliação ou endosso da Wizards of the Coast. Não i
 
 | Componente | Versão |
 | --- | --- |
-| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases) | **0.5.0 ou mais recente** |
+| [Gravewright VTT](https://github.com/Gravewright/gravewright/releases) | **0.5.3 ou mais recente** |
 | [Translator](https://github.com/Gravewright/translator), para português ou espanhol | **0.1.8 ou mais recente** |
 
 ## Instalar
 
 1. O proprietário do host abre **Sistemas → Instalar sistema** e instala o **DnD 5e SRD** pelo Marketplace.
 2. Crie uma mesa com o **DnD 5e SRD**. Em uma mesa existente, selecione a versão em **Configurações → Extensões** e recarregue as páginas abertas.
-3. O mestre escolhe a edição em **Configurações → Sistema → Personalizar → Edição de regras**. O padrão é 2014.
+3. O mestre escolhe a edição em **Configurações → Preferências → Configurações do DnD 5e SRD → Edição de regras**. O padrão é 2014.
 4. Para português ou espanhol, ligue o Translator na mesa. Cada pessoa escolhe o idioma em **Configurações → Preferências**.
 
-Para instalar de um arquivo, baixe o ZIP da [release](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.2), confira o SHA-256 e use **Sistemas → Instalar sistema → Instalar de ZIP**.
+Para instalar de um arquivo, baixe o ZIP da [release](https://github.com/Gravewright/dnd-srd-5e/releases/tag/v0.3.3), confira o SHA-256 e use **Sistemas → Instalar sistema → Instalar de ZIP**.
 
 ## Edição de regras
 
@@ -46,7 +46,7 @@ PV, recursos, equipamento, magias preparadas, moedas, XP, condições e anotaç�
 - Uma mesa sem o SRD e sem módulo de conteúdo pode criar as próprias raças, antecedentes, classes, equipamentos e magias em **Itens**. A criação guiada e a subida de nível usam esses itens, e eles podem ser arrastados para a ficha.
 - Os atributos usam os valores padrão, rolagens de 4d6, compra de 27 pontos ou valores combinados com o mestre.
 - **Subir de nível** acrescenta um nível de classe, até o 20, inclusive de uma nova multiclasse. É preciso ter uma classe de um compêndio ou dos itens da mesa.
-- **Fontes de personagem**, em **Personalizar**, tem uma caixa para o SRD de cada edição, uma para cada módulo de conteúdo instalado, uma para os compêndios da mesa e uma para os itens da mesa. Tudo o que estiver marcado pode ser usado junto. Para subir de nível, o personagem precisa que as fontes que ele usa estejam marcadas.
+- **Fontes de personagem**, em **Configurações do DnD 5e SRD**, tem uma caixa para o SRD de cada edição, uma para cada módulo de conteúdo instalado, uma para os compêndios da mesa e uma para os itens da mesa. Tudo o que estiver marcado pode ser usado junto. Para subir de nível, o personagem precisa que as fontes que ele usa estejam marcadas.
 - Arrastar um item do compêndio para a ficha cria uma cópia independente.
 
 Um módulo de conteúdo aparece na lista quando traz compêndios de itens e aceita a versão deste sistema. Itens sem edição valem nas duas.
@@ -111,10 +111,10 @@ Ao [reportar um problema](https://github.com/Gravewright/dnd-srd-5e/issues), inf
 
 ## Desenvolver
 
-Exige **Node.js 22+**, **Python 3.14+**, [uv](https://docs.astral.sh/uv/) e uma cópia separada e inalterada do **VTT 0.5.0**. Não há dependências de npm.
+Exige **Node.js 22+**, **Python 3.14+**, [uv](https://docs.astral.sh/uv/) e uma cópia separada e inalterada do **VTT 0.5.3**. Não há dependências de npm.
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
+git clone --branch v0.5.3 --depth 1 https://github.com/Gravewright/gravewright.git ../gravewright
 export GRAVEWRIGHT_TEST_HOST_ROOT="$(realpath ../gravewright)"
 uv sync --project "$GRAVEWRIGHT_TEST_HOST_ROOT" --locked
 python scripts/validate_locales.py

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountTracker} from '../tracker.js';
 import {fixture,error} from './combat-fixture.mjs';
+import {changing} from './support/module-api.mjs';
 
 // The tracker only needs ordinary tree, attribute and event operations. Keeping
 // this DOM local lets the tests hold real controller requests without a browser.
@@ -39,24 +40,21 @@ async function until(predicate) {
   assert.fail('The tracker did not reach the expected state.');
 }
 async function mount(value,options={}) {
-  const client=value.client(options),doc=document(),root=doc.createElement('root'),abort=new AbortController(),events=new Map();
+  const client=value.client(options),doc=document(),root=doc.createElement('root'),abort=new AbortController();
   const reads={combat:0,actors:0};
-  const api={...client.api,
+  const {api,actorUpdates,emit,count}=changing({...client.api,
     combat:{...client.api.combat,state:async(...args)=>{reads.combat++;return client.api.combat.state(...args);}},
     actors:{...client.api.actors,state:async(...args)=>{reads.actors++;const result=await client.api.actors.state(...args);return {...result,is_gm:options.currentGM?.()??result.is_gm};}},
-    i18n:{t:key=>key,onChange:()=>()=>{}},events:{on:(name,listener)=>{
-    if(!events.has(name))events.set(name,new Set());events.get(name).add(listener);return ()=>events.get(name).delete(listener);
-  }}};
+    i18n:{t:key=>key,onChange:()=>()=>{}}});
   const dispose=await mountTracker({root,api,storage:client.storage,context:{sceneId:'scene'},signal:abort.signal},
-    {compatibility:{...client.compatibility,current:{state:'absent'},subscribe:()=>()=>{}}});
+    {actorUpdates});
   const find=action=>nodes(root).find(node=>node.dataset.gw5CombatAction===action);
   return {root,find,reads,dispose:()=>{abort.abort();dispose();},
     text:()=>root.textContent,alerts:()=>nodes(root).filter(node=>node.role==='alert'),
     busy:()=>nodes(root).some(node=>node.getAttribute('aria-busy')==='true'),
     click:action=>{const button=find(action);assert.ok(button,action);assert.equal(!!button.disabled,false,action);
       button.onclick({stopPropagation(){}});},
-    emit:(name,payload)=>{for(const listener of events.get(name)||[])listener(payload);},
-    subscriptions:()=>[...events.values()].reduce((count,listeners)=>count+listeners.size,0)};
+    emit,subscriptions:count};
 }
 
 test('local commands show contextual progress before and during shared updates without a retry button',async()=>{

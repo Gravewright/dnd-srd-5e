@@ -5,6 +5,7 @@ import {CONDITIONS,derive,rollFormula} from '../rules.js';
 import {EFFECT_PRESETS,PRESET_CONDITIONS,createEffectPresetsController,presetActive,presetConditionState,updatePreset} from '../effect-presets.js';
 import {openEffectPresets,mountEffectPresets} from '../effect-presets-ui.js';
 import systemModule from '../main.js';
+import {recording} from './support/module-api.mjs';
 
 const t=key=>key;
 const schema=JSON.parse(readFileSync(new URL('../schemas/character.schema.json',import.meta.url),'utf8'));
@@ -139,8 +140,8 @@ class Element extends EventTarget {
 }
 async function mount(f){
   const doc={activeElement:null};doc.createElement=tag=>new Element(doc,tag);
-  const window=doc.createElement('window'),close=doc.createElement('button');close.className='gw5-close';window.append(close);
-  await openEffectPresets({api:f.api,doc,signal:f.abort.signal,source,system:{},openModal:()=>window});
+  const window=doc.createElement('window');f.abort.signal.addEventListener('abort',()=>window.close(),{once:true});
+  await openEffectPresets({api:f.api,signal:f.abort.signal,source,system:{},openModal:()=>window});
   return {window,doc,condition:id=>window.querySelectorAll('input').find(node=>node.dataset.gw5PresetCondition===id),preset:id=>window.querySelectorAll('button').find(node=>node.dataset.gw5EffectPreset===id)};
 }
 async function settled(window){for(let step=0;step<100;step++){if(window.attributes['aria-busy']==='false')return;await new Promise(setImmediate);}assert.fail('Preset UI did not settle');}
@@ -157,10 +158,10 @@ test('preset UI keeps inherited conditions and GM controls read-only for players
 test('preset UI locks controls during saving and exposes a retry for an uncertain result',async()=>{
   const f=fixture();let finish;f.state.hook=()=>new Promise((resolve,reject)=>{finish={resolve,reject};});
   const ui=await mount(f);ui.preset('shield').onclick();while(!finish)await Promise.resolve();
-  assert.equal(ui.condition('prone').disabled,true);assert.equal(ui.preset('bless').disabled,true);assert.equal(ui.window.close(),false);
+  assert.equal(ui.condition('prone').disabled,true);assert.equal(ui.preset('bless').disabled,true);assert.equal(ui.window.canClose(),false);
   finish.reject(new Error('Connection lost'));await settled(ui.window);
   const retry=ui.window.querySelectorAll('button').find(node=>node.textContent==='retrySave');assert.ok(retry);assert.equal(ui.condition('prone').disabled,true);
-  f.state.hook=null;retry.onclick();await settled(ui.window);assert.equal(ui.preset('shield').attributes['aria-pressed'],'true');
+  f.state.hook=null;retry.onclick();await settled(ui.window);assert.equal(ui.preset('shield').attributes['aria-pressed'],'true');assert.equal(ui.window.canClose(),true);
   assert.equal(f.state.saves[1].requestId,f.state.saves[0].requestId);ui.window.close();assert.equal(ui.window.closed,true);
 });
 
@@ -208,19 +209,20 @@ test('an already disposed native surface never starts loading or appends control
   assert.deepEqual(ui.root.children,[ui.native]);assert.equal(f.state.reads.length,0);ui.binding.dispose();
 });
 
-test('system integration registers only the inline token.conditions augmentation and returns its cleanup',async context=>{
-  const f=fixture(),previousFetch=globalThis.fetch;
-  globalThis.fetch=async url=>({ok:true,json:async()=>String(url).includes('module-packages')?[]:{authenticated:false}});
-  context.after(()=>{systemModule.stop();globalThis.fetch=previousFetch;});
-  const api={...f.api,capabilities:()=>({surfaces:['token.menu','token.conditions']}),events:{on:()=>()=>{}}};
-  await systemModule.start({api,signal:f.abort.signal,i18n:{register(){},t},assets:{json:async()=>({schemas:{},layouts:{},actions:{},locales:{}})},styles:{use(){}}});
-  const registrations=new Map();systemModule.register({register:(name,value)=>registrations.set(name,value)});
-  assert.equal(registrations.has('token.menu'),false);assert.equal(registrations.get('token.conditions').mode,'augment');
-  const doc={activeElement:null};doc.createElement=tag=>new Element(doc,tag);const root=doc.createElement('section'),surface=new AbortController();
-  const cleanup=await registrations.get('token.conditions').mount({root,api:f.api,signal:surface.signal,context:{...source,systemId:'gravewright.5e-srd',canEdit:true}});
+test('the Conditions window of a token of this system receives the controls, and closing it removes them',async()=>{
+  const f=fixture(),{api,added}=recording({signal:f.abort.signal,i18n:{register(){},t,has:()=>false,onChange:()=>()=>{}},
+    assets:{json:async()=>({schemas:{},layouts:{},actions:{},locales:{}})},actors:f.api.actors});
+  globalThis.document??={};
+  await systemModule.setup(api);
+  const [section]=added.filter(row=>row.name==='tokens.addSection');
+  assert.deepEqual(section.options,{for:'everyone',types:['character','monster']});
+  const doc={activeElement:null};doc.createElement=tag=>new Element(doc,tag);const root=doc.createElement('section');
+  const token={id:source.tokenId,actorId:source.actorId,systemId:'gravewright.5e-srd'},cleanup=section.render(root,{token});
+  for(let turn=0;turn<50&&!root.querySelectorAll('input').length;turn++)await new Promise(setImmediate);
   assert.ok(root.querySelectorAll('input').some(node=>node.dataset.gw5PresetCondition==='prone'));
-  assert.equal(typeof cleanup,'function');cleanup();assert.equal(root.children.length,0);
+  cleanup();assert.equal(root.children.length,0);
   const reads=f.state.reads.length;
-  await registrations.get('token.conditions').mount({root,api:f.api,signal:surface.signal,context:{...source,systemId:'another-system'}});
+  assert.equal(section.render(root,{token:{...token,systemId:'another-system'}}),undefined);
+  assert.equal(section.render(root,{token:{...token,actorId:null}}),undefined);
   assert.equal(f.state.reads.length,reads);assert.equal(root.children.length,0);
 });

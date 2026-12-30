@@ -11,6 +11,8 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
+from waiting import close_window
+
 from i18n import CATALOGS, MODULE, native, set_language
 
 SYSTEM = 'gravewright.5e-srd'
@@ -39,8 +41,8 @@ def ready(page):
 def settings(page):
     if not page.locator('.house-menu').is_visible():
         page.locator('.game-menubar__logo').click()
-    page.locator('[data-house-section=system]').click()
-    page.locator(f'[data-module-customize="{SYSTEM}"]').click()
+    page.locator('[data-house-section=preferences]').click()
+    page.locator('.gw5-settings-open').click()
     modal = page.locator('.gw5-modal').filter(has=page.locator('.gw5-character-sources'))
     expect(modal).to_be_visible(timeout=30000)
     return modal
@@ -59,7 +61,7 @@ def select_sources(modal, pack_ids):
 
 
 def close_settings(modal):
-    modal.locator('.gw5-close').click()
+    close_window(modal)
     expect(modal).to_have_count(0)
 
 

@@ -14,6 +14,8 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
+from waiting import close_window as close_module_window
+
 from host_paths import ROOT, MODULE
 BASE = os.environ.get('GRAVEWRIGHT_REVIEW_URL', 'http://127.0.0.1:30009').rstrip('/')
 OUT = ROOT / 'test-results/5e-i18n'
@@ -66,7 +68,7 @@ def close_window(page, window):
 
 def close_modal(modal):
     expect(modal).to_have_attribute('translate', 'no')
-    modal.locator(':scope > .gw5-modal-title > .gw5-close').click()
+    close_module_window(modal)
     expect(modal).to_have_count(0)
 
 

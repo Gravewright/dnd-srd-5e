@@ -1,6 +1,7 @@
 import {numeric,damage,heal,grantTemporaryHP,stabilize,endConcentration,hitDicePools,restEligibility,spendHitDie,finishShortRest,longRest,spellCast} from './rules.js';
 import {matchesEdition} from './edition.js';
 import {rollResult} from './automation.js';
+import {openScene} from './host.js';
 
 export const CONDITION_IDS=['blinded','charmed','deafened','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious','surprised'];
 const create=(doc,tag,cls,text)=>{const el=doc.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
@@ -8,7 +9,7 @@ const DAMAGE_TYPES=['acid','bludgeoning','cold','fire','force','lightning','necr
 
 // All actions use the existing document save queue and shared movable modal.
 export function createAutomationUI(env) {
-  const {doc,t,field,button,api,context,modal,data,edition,commit,canEdit}=env;
+  const {doc,t,field,button,api,modal,data,edition,commit,canEdit}=env;
   let restWindow;
   const select=(parent,label,choices,value='')=>{
     const wrap=create(doc,'label','gw5-field',t(label)),input=create(doc,'select');input.setAttribute('aria-label',t(label));
@@ -16,7 +17,7 @@ export function createAutomationUI(env) {
     input.value=String(value);input.disabled=!canEdit();wrap.append(input);parent.append(wrap);return input;
   };
   const check=(parent,label)=>{const wrap=create(doc,'label','gw5-checkbox',t(label)),input=create(doc,'input');input.type='checkbox';input.disabled=!canEdit();wrap.append(input);parent.append(wrap);return input;};
-  function body(title){const window=modal(t(title)),body=create(doc,'div','gw5-modal-body');window.append(body);return {window,body};}
+  function body(title,options){const window=modal(t(title),options),body=create(doc,'div','gw5-modal-body');window.append(body);return {window,body};}
   const failure=(parent,error)=>{parent.querySelector('.gw5-notice')?.remove();const key=typeof error?.code==='string'&&api.i18n.has(error.code)?error.code:'rollError',notice=create(doc,'p','gw5-notice',t(key));notice.role='alert';parent.append(notice);};
   const run=async(parent,action)=>{try{await action();}catch(error){failure(parent,error);}};
 
@@ -34,16 +35,13 @@ export function createAutomationUI(env) {
   function rest(kind){
     if(!canEdit()||!['short','long'].includes(kind))return;
     if(restWindow?.isConnected){restWindow.focus();return;}
-    const {window,body:content}=body(kind==='long'?'longRest':'shortRest');restWindow=window;
+    const {window,body:content}=body(kind==='long'?'longRest':'shortRest',{width:550});restWindow=window;
     window.classList.add('gw5-rest-modal');window.dataset.gw5RestModal=kind;
     const original=structuredClone(data()),baseline=JSON.stringify(original),restEdition=edition();
     const staged=structuredClone(original),rolls=[];
     let busy=false,closed=false,completed=false,confirmed,operationError,foodAndDrink=true;
     let priority=hitDicePools(original)[0]?.id;
-    const nativeClose=window.close.bind(window);
-    // X, Escape and callers share the same guard. Forced lifetime disposal must
-    // still close immediately; an unconfirmed roll only affects this draft.
-    window.close=force=>force===true||!busy?nativeClose(force):false;
+    window.canClose=()=>!busy;
     window.addEventListener('close',()=>{closed=true;if(restWindow===window)restWindow=undefined;},{once:true});
     const allowed=()=>{if(!canEdit())throw Object.assign(Error('readOnly'),{code:'readOnly'});};
     const eligibility=()=>restEligibility(structuredClone(staged),restEdition,{},kind==='short');
@@ -62,7 +60,6 @@ export function createAutomationUI(env) {
     function draw(focusPool){
       if(closed)return;
       content.replaceChildren();window.setAttribute('aria-busy',String(busy));
-      window.querySelector('.gw5-close').disabled=busy;
       if(confirmed)content.append(create(doc,'p','gw5-rest-note',t('rest.confirmedHelp')));
       const pools=hitDicePools(staged);
       if(kind==='long'){
@@ -120,7 +117,7 @@ export function createAutomationUI(env) {
           // or recover resources a second time after an uncertain response.
           await commit(structuredClone(confirmed));
           completed=true;setBusy(false);window.close();
-        }catch(error){operationError=error;setBusy(false);draw();}
+        }catch(error){if(closed)throw error;operationError=error;setBusy(false);draw();}
       },busy||completed||!canEdit());confirm.dataset.gw5RestConfirm='';footer.append(cancel,confirm);content.append(footer);
       function refreshPreview(){
         preview.replaceChildren(create(doc,'h3','',t('rest.previewTitle')));
@@ -142,8 +139,7 @@ export function createAutomationUI(env) {
   }
 
   async function turnKey(){
-    let sceneId=context.sceneId;
-    if(!sceneId){const maps=await api.maps.state();sceneId=maps.navigatingMapId||maps.activeMapId;}
+    const sceneId=await openScene(api);
     if(!sceneId)return undefined;
     const state=await api.combat.state({sceneId});
     const current=state.combatants?.find(entry=>entry.is_current||entry.isCurrent||entry.current);

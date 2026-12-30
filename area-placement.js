@@ -4,16 +4,12 @@ const SVG='http://www.w3.org/2000/svg',COLOR='#c9a44c',LIMIT=20;
 const fail=code=>Object.assign(new Error(code),{code});
 
 /** Aim an area on the open scene and keep it there as a native map marker. */
-export function createAreaPlacement({api,t}){
-  const overlays=new Map();let cancelCurrent;
-  function mount(block){
-    const scene=block.context.sceneId;overlays.set(scene,block);
-    const release=()=>{if(overlays.get(scene)===block)overlays.delete(scene);};
-    block.signal?.addEventListener('abort',release,{once:true});return release;
-  }
-  const available=sceneId=>overlays.has(sceneId);
+export function createAreaPlacement({api,t,styles=[],signal}){
+  let cancelCurrent;
+  api.map.onClose(()=>cancelCurrent?.());
+  const available=sceneId=>api.map.scene?.id===sceneId;
   async function scene(sceneId){
-    const [maps,tokens]=await Promise.all([api.maps.state(),api.tokens.state({mapId:sceneId})]),map=(maps.maps||[]).find(row=>row.id===sceneId);
+    const [maps,tokens]=await Promise.all([api.scenes.state(),api.tokens.state({mapId:sceneId})]),map=(maps.maps||[]).find(row=>row.id===sceneId);
     if(!map)throw fail('not_found');
     const scale=mapScale(map);
     return {scale,tokens:(tokens.tokens||[]).map(token=>({id:token.id,token,box:tokenBox(token,scale)}))};
@@ -22,18 +18,19 @@ export function createAreaPlacement({api,t}){
 
   /** Resolves with the chosen areas, or null when the person gives up. */
   async function place({sceneId,casterId,template,steps=0,range=null}){
-    const block=overlays.get(sceneId);if(!block)throw fail('areaSceneRequired');
+    if(!available(sceneId))throw fail('areaSceneRequired');
     cancelCurrent?.();
     const {scale,tokens}=await scene(sceneId),caster=tokens.find(row=>row.id===casterId)?.box||null,mode=placementMode(template,caster);
     if(template.self&&!caster)throw fail('areaCasterRequired');
     const done=markers=>({markers,tokens:inside(markers,tokens,casterId)});
     if(mode==='fixed')return done([areaMarker(template,{caster,scale,steps})]);
     const boxes=tokens.map(row=>row.box),total=Math.min(LIMIT,template.count||1),chosen=[];
-    const {root,viewport,signal}=block,doc=root.ownerDocument,view=doc.defaultView;
+    if(!available(sceneId))throw fail('areaSceneRequired');
+    const {root}=api.map,doc=root.ownerDocument,view=doc.defaultView;
     const layer=doc.createElement('div'),svg=doc.createElementNS(SVG,'svg'),group=doc.createElementNS(SVG,'g'),bar=doc.createElement('div'),status=doc.createElement('span');
     layer.className='gw5-area';layer.tabIndex=0;layer.setAttribute('role','application');layer.setAttribute('aria-label',t('areaPlace'));layer.setAttribute('translate','no');
-    bar.className='gw5-area-bar';status.setAttribute('role','status');svg.append(group);layer.append(svg,bar);root.append(layer);
-    const rect=layer.getBoundingClientRect(),middle=viewport.viewportToScene({x:rect.width/2,y:rect.height/2});
+    bar.className='gw5-area-bar';status.setAttribute('role','status');svg.append(group);layer.append(svg,bar);for(const style of styles)style.applyTo(root);root.append(layer);
+    const rect=layer.getBoundingClientRect(),middle=api.map.toMap({x:rect.width/2,y:rect.height/2});
     let aim=mode==='direction'?{x:caster.x+caster.half*4,y:caster.y}:caster&&range!==null?{x:caster.x+Math.min(range,30)*scale.foot,y:caster.y}:middle,marker,frame,finish,shown='';
     const button=(label,run)=>{const node=doc.createElement('button');node.type='button';node.className='gw5-button';node.textContent=t(label);node.onclick=run;return node;};
     const confirm=button('areaConfirm',()=>accept()),cancel=button('cancel',()=>finish(null)),close=button('areaFinish',()=>finish(done(chosen)));
@@ -50,11 +47,11 @@ export function createAreaPlacement({api,t}){
     }
     // The map may move or zoom underneath; the drawing follows it frame by frame.
     function follow(){
-      const origin=viewport.sceneToViewport({x:0,y:0}),unit=viewport.sceneToViewport({x:1,y:0}),next=`translate(${origin.x} ${origin.y}) scale(${unit.x-origin.x})`;
+      const origin=api.map.toScreen({x:0,y:0}),unit=api.map.toScreen({x:1,y:0}),next=`translate(${origin.x} ${origin.y}) scale(${unit.x-origin.x})`;
       if(next!==shown){shown=next;group.setAttribute('transform',next);}
       frame=view.requestAnimationFrame(follow);
     }
-    const locate=event=>{const box=layer.getBoundingClientRect();aim=viewport.viewportToScene({x:event.clientX-box.left,y:event.clientY-box.top});draw();};
+    const locate=event=>{const box=layer.getBoundingClientRect();aim=api.map.toMap({x:event.clientX-box.left,y:event.clientY-box.top});draw();};
     function accept(){
       if(chosen.length>=total)return;
       chosen.push(marker);if(chosen.length===total)return finish(done(chosen));
@@ -96,7 +93,7 @@ export function createAreaPlacement({api,t}){
       draw();follow();layer.focus();
     });
   }
-  const patch=(mapId,data)=>api.maps.updateObjects({mapId,area:'markers',action:'patch',data},{requestId:crypto.randomUUID()});
+  const patch=(mapId,data)=>api.objects.update({mapId,area:'markers',action:'patch',data},{requestId:crypto.randomUUID()});
   async function show(sceneId,markers,{title,secret=false}){
     const upserts=markers.map(marker=>({...marker,id:crypto.randomUUID(),color:COLOR,audience:secret?'gm':'campaign',title:String(title).replace(/[\r\n\t]/g,' ').slice(0,120),titleEnabled:true}));
     await patch(sceneId,{upserts,removed:[]});return upserts.map(row=>row.id);
@@ -104,11 +101,11 @@ export function createAreaPlacement({api,t}){
   /** Remove markers that are still there. One moved meanwhile is read again and removed too. */
   async function remove(sceneId,ids){
     for(let attempt=0;ids?.length;attempt++){
-      const layers=await api.maps.layers({mapId:sceneId}),removed=(layers.markers||[]).filter(row=>ids.includes(row.id)&&row.canEdit!==false).map(row=>({id:row.id,expected_version:row.version}));
+      const layers=await api.objects.list({mapId:sceneId}),removed=(layers.markers||[]).filter(row=>ids.includes(row.id)&&row.canEdit!==false).map(row=>({id:row.id,expected_version:row.version}));
       if(!removed.length)return;
       try{await patch(sceneId,{upserts:[],removed});return;}
       catch(error){if(error.code!=='conflict'||attempt===3)throw error;}
     }
   }
-  return {mount,available,place,show,remove,cancel:()=>cancelCurrent?.()};
+  return {available,place,show,remove,cancel:()=>cancelCurrent?.()};
 }

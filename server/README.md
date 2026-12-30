@@ -11,11 +11,9 @@ permissions, revisions and retry receipts protect each persisted document;
 different sheets are recoverable steps, rather than one cross-document
 transaction. Automation does not run after every table client closes.
 
-Existing installations of `gravewright.5e-srd-server` can be reviewed through
-**Customize → Previous installation**. Only the host owner can authorize the old
-module's deactivation and the existing host restart. Removal needs another
-confirmation with the affected-table preview. Fresh installations only install
-the browser system; there is no standalone server release asset or manifest.
+Hosts with module API 1.0 do not run server modules, so the system no longer
+offers to review an installed `gravewright.5e-srd-server`. There is no standalone
+server release asset or manifest.
 
 Optional historical checks still use `server/run_tests.py`, with
 `GRAVEWRIGHT_TEST_HOST_ROOT` pointing to a disposable VTT 0.2.3 checkout and that

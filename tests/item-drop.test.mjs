@@ -71,11 +71,13 @@ function mockedApi(raw=item()){
  return {api,calls};
 }
 const t=key=>key;
-const drop=(data,api,overrides={})=>droppedItem(data,{api,context,accepts:value=>!!destination(value),t,...overrides});
+const drop=(data,api,overrides={})=>droppedItem(data,{api,accepts:value=>!!destination(value),t,...overrides});
 
 test('library drops need a readable same-table source and do not create library documents',async()=>{
  const {api,calls}=mockedApi();const result=await drop(transfer(ITEM,sourceRef),api);assert.equal(result.id,'library-item');assert.equal(calls.import.length,0);
- await assert.rejects(drop(transfer(ITEM,{...sourceRef,tableId:'another-table'}),api));assert.equal(calls.get.length,1);
+ // Another table's item is not readable here: the server refuses it and nothing is copied.
+ const foreign=mockedApi();foreign.api.items.get=async()=>{throw Object.assign(new Error('not_found'),{code:'not_found'});};
+ await assert.rejects(drop(transfer(ITEM,{...sourceRef,tableId:'another-table'}),foreign.api),{code:'not_found'});assert.equal(foreign.calls.import.length,0);
  const denied=mockedApi({...item(),canOpen:false});await assert.rejects(drop(transfer(ITEM,sourceRef),denied.api));assert.equal(denied.calls.import.length,0);
  const otherEdition=mockedApi(item('weapon','2024'));await assert.rejects(drop(transfer(ITEM,sourceRef),otherEdition.api),{code:'unsupported_item'});assert.equal(otherEdition.calls.import.length,0);
  const unknownEdition=mockedApi(item('weapon','2030'));await assert.rejects(drop(transfer(ITEM,sourceRef),unknownEdition.api));assert.equal(unknownEdition.calls.import.length,0);
@@ -86,14 +88,14 @@ test('GM compendium drops resolve one authorized read without importing or rerea
  assert.deepEqual(calls.read,[{packId:packRef.packId,id:packRef.id}]);assert.deepEqual(calls.import,[]);
  assert.deepEqual(calls.get,[]);assert.equal(result.canOpen,true);assert.equal(result.canEdit,false);
  assert.equal(result.id,'library-item');assert.deepEqual(result.data,item().data);
- const player={...context,role:'player'};assert.equal(acceptsItemDrop(transfer(COMPENDIUM,packRef),player),true);
- assert.equal(acceptsItemDrop(transfer(ITEM,sourceRef),player),true);
+ assert.equal(acceptsItemDrop(transfer(COMPENDIUM,packRef)),true);
+ assert.equal(acceptsItemDrop(transfer(ITEM,sourceRef)),true);
 });
 
 test('incompatible type, edition, permissions and malformed references cause zero imports',async()=>{
  const incompatible=[item('unknown'),item('weapon','2030'),{type:'weapon',data:[]},{type:'weapon',data:null},{name:'missing shape'}];
  for(const raw of incompatible){const {api,calls}=mockedApi(raw);await assert.rejects(drop(transfer(COMPENDIUM,packRef),api));assert.equal(calls.import.length,0);assert.equal(calls.get.length,0);}
- for(const ref of [{...packRef,campaign:'other-table'},{...packRef,kind:'actor'},{...packRef,id:5},{...packRef,packId:8}]){
+ for(const ref of [{...packRef,kind:'actor'},{...packRef,id:5},{...packRef,packId:8}]){
   const {api,calls}=mockedApi();await assert.rejects(drop(transfer(COMPENDIUM,ref),api));assert.equal(calls.read.length,0);assert.equal(calls.import.length,0);
  }
  for(const data of [transfer(COMPENDIUM,'{'),transfer(ITEM,'{')]){const {api,calls}=mockedApi();await assert.rejects(drop(data,api));assert.equal(calls.import.length,0);}
@@ -141,7 +143,7 @@ test('all real native compendium entries copy only into the selected edition wit
    async import(){assert.fail('Owned copies must not create library documents');},
   },items:{async get(){assert.fail('Compendium reads already supply the complete item');}}};
   const accepts=value=>!!itemDestination(layouts.character,value,{edition:targetEdition,role:'gm',canEdit:true});
-  const pending=droppedItem(transfer(COMPENDIUM,{...packRef,packId:pack.id,id:entry.id}),{api,context,accepts,t});
+  const pending=droppedItem(transfer(COMPENDIUM,{...packRef,packId:pack.id,id:entry.id}),{api,accepts,t});
   if(targetEdition!==edition){await assert.rejects(pending,{code:'unsupported_item'});assert.deepEqual(calls,['read']);continue;}
   const result=await pending;
   assert.deepEqual(calls,['read'],`${edition}/${entry.name}`);
@@ -162,7 +164,7 @@ test('real Armor of Vulnerability and Invulnerability accept native and local en
    const before=structuredClone(raw);
    const projected={...entry,id:'imported',canOpen:true};
    const api={compendiums:{async read(){return raw;},async import(){imports++;return {kind:'item',id:'imported'};}},items:{async get(){gets++;return projected;}}};
-   const pending=droppedItem(transfer(COMPENDIUM,packRef),{api,context,t,accepts:value=>!!itemDestination(layouts.character,value,{edition:targetEdition,role:'gm',canEdit:true})});
+   const pending=droppedItem(transfer(COMPENDIUM,packRef),{api,t,accepts:value=>!!itemDestination(layouts.character,value,{edition:targetEdition,role:'gm',canEdit:true})});
    if(targetEdition!==edition){await assert.rejects(pending,{code:'unsupported_item'});assert.deepEqual(raw,before);assert.equal(imports,0);assert.equal(gets,0);continue;}
    const result=await pending;
    assert.equal(result.id,raw.id);assert.equal(result.type,entry.type);assert.equal(result.name,name);
@@ -199,7 +201,7 @@ test('compendium reads enforce live permission and ignore forged data in the dra
 test('unknown editions never import even when the destination sheet uses another supported edition',async()=>{
  for(const edition of ['2014','2024']){
   const {api,calls}=mockedApi(item('armor','2030'));
-  await assert.rejects(droppedItem(transfer(COMPENDIUM,packRef),{api,context,t,accepts:value=>!!itemDestination(layouts.character,value,{edition,role:'gm',canEdit:true})}),{code:'unsupported_item'});
+  await assert.rejects(droppedItem(transfer(COMPENDIUM,packRef),{api,t,accepts:value=>!!itemDestination(layouts.character,value,{edition,role:'gm',canEdit:true})}),{code:'unsupported_item'});
   assert.equal(calls.import.length,0);assert.equal(calls.get.length,0);
  }
 });

@@ -1,14 +1,14 @@
 /** One authorized actor index subscription per active system/table instance. */
 export function createActorUpdates(api,signal) {
-  const listeners=new Set();let unsubscribe,disposed=false,latest,sequence=0;
-  function release(){unsubscribe?.();unsubscribe=undefined;latest=undefined;sequence++;}
+  const listeners=new Set();let watch,disposed=false,latest,sequence=0;
+  function release(){watch?.remove();watch=undefined;latest=undefined;sequence++;}
   function dispose(){disposed=true;release();listeners.clear();}
   signal?.addEventListener('abort',dispose,{once:true});
   return {dispose,subscribe(listener){
     if(disposed||signal?.aborted)return ()=>{};
     let active=true;const observed=sequence,replay=latest;
     listeners.add(listener);
-    unsubscribe??=api.events.on('actors.changed',value=>{latest=value;sequence++;for(const handler of [...listeners])handler(value);});
+    watch??=api.actors.onChange(value=>{latest=value;sequence++;for(const handler of [...listeners])handler(value);});
     // A sheet may finish loading after the shared index has already advanced.
     // Replay only if no newer event reached it in the meantime.
     if(replay!==undefined)queueMicrotask(()=>{if(active&&!disposed&&sequence===observed)listener(replay);});
@@ -20,7 +20,6 @@ export function createActorUpdates(api,signal) {
 export function createSheetRefresh({context,signal,current,busy,read,apply,error}) {
   let pending,dirty=false;
   function relevant(event) {
-    if(context.tableId&&event?.tableId&&context.tableId!==event.tableId)return false;
     // A token's control permissions and independent revision are not represented
     // by its actor index row. Keep its authorized sheet read on invalidation.
     if(context.tokenId||!Array.isArray(event?.actors))return true;

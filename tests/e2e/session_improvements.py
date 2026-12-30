@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
+from waiting import close_window
+
 parser=argparse.ArgumentParser()
 parser.add_argument('--seed',required=True,type=Path)
 parser.add_argument('--output',required=True,type=Path)
@@ -83,12 +85,12 @@ with sync_playwright() as p:
     activity.get_by_role('button',name='Damage',exact=True).click()
     expect(activity.get_by_role('button',name='Damage',exact=True)).to_have_count(0,timeout=20000)
     activity.screenshot(path=str(args.output/'activity.png'))
-    activity.locator('.gw5-close').click()
+    close_window(activity)
     page.locator('.actor-directory__sheet [data-window=close]').click()
     page.reload();page.wait_for_function('!!window.gravewright');page.wait_for_selector('[data-onboarding-ready=true]')
     if page.locator('.entry-preferences-modal').count():page.locator('.entry-preferences-modal').get_by_role('button',name='Cancel',exact=True).click()
     # The chat message of an unfinished action keeps its continuation control.
-    resume=page.get_by_role('button',name='Continue action',exact=True).last
+    resume=page.locator('#chat-panel .gw5-chat-actions button').filter(has_text='Continue action').last
     if not resume.is_visible():page.get_by_role('button',name='Chat',exact=True).click()
     expect(resume).to_be_visible(timeout=20000);resume.click()
     resumed=page.locator('.gw5-activity-modal').last

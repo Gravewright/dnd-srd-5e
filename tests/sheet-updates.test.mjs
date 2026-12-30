@@ -7,18 +7,17 @@ const tick=()=>new Promise(setImmediate);
 function setup({tokenId}={}){
   const abort=new AbortController(),reads=[],applied=[],errors=[];
   let view={version:1,sheetVersion:1,canEdit:true},busy=false;
-  const updates=createSheetRefresh({context:{actorId:'hero',tableId:'table',tokenId},signal:abort.signal,
+  const updates=createSheetRefresh({context:{actorId:'hero',tokenId},signal:abort.signal,
     current:()=>view,busy:()=>busy,read:()=>{const task=deferred();reads.push(task);return task.promise;},
     apply:value=>{view=value;applied.push(value);},error:value=>errors.push(value)});
   return {updates,reads,applied,errors,abort,setBusy:value=>{busy=value;},setCurrent:value=>{view=value;}};
 }
-const state=(version=1,extra={})=>({tableId:'table',actors:[{id:'hero',version,sheetVersion:version,canEdit:true,...extra}]});
+const state=(version=1,extra={})=>({actors:[{id:'hero',version,sheetVersion:version,canEdit:true,...extra}]});
 
 test('actor index revisions skip initial and unrelated sheet reads, preserving permission changes',async()=>{
   const value=setup();
   await value.updates.invalidate(state());
   await value.updates.invalidate({...state(),actors:[...state().actors,{id:'other',version:9,sheetVersion:9}]});
-  await value.updates.invalidate({...state(2),tableId:'another-table'});
   assert.equal(value.reads.length,0);
   const work=value.updates.invalidate(state(1,{canEdit:false}));
   assert.equal(value.reads.length,1);value.reads[0].resolve({version:1,sheetVersion:1,canEdit:false});await work;
@@ -67,7 +66,7 @@ test('a local save completed during a delayed read cannot be replaced by an olde
 
 test('actor subscriptions share one authorized read per table and release the last listener',()=>{
   function source(){let starts=0,ends=0,emit;const abort=new AbortController();
-    const api={events:{on:(name,handler)=>{assert.equal(name,'actors.changed');starts++;emit=handler;return()=>{ends++;};}}};
+    const api={actors:{onChange:handler=>{starts++;emit=handler;return {remove(){ends++;}};}}};
     return {shared:createActorUpdates(api,abort.signal),abort,emit:value=>emit(value),counts:()=>[starts,ends]};}
   const first=source(),second=source(),seen=[];
   const a=first.shared.subscribe(value=>seen.push(['a',value])),b=first.shared.subscribe(value=>seen.push(['b',value]));
@@ -81,8 +80,8 @@ test('actor subscriptions share one authorized read per table and release the la
 
 test('a newly opened sheet receives an index change that arrived while its initial sheet was loading',async()=>{
   let emit,subscriptions=0,releases=0;
-  const abort=new AbortController(),shared=createActorUpdates({events:{on:(_name,handler)=>{
-    emit=handler;subscriptions++;return()=>{releases++;};
+  const abort=new AbortController(),shared=createActorUpdates({actors:{onChange:handler=>{
+    emit=handler;subscriptions++;return {remove(){releases++;}};
   }}},abort.signal);
   const existing=shared.subscribe(()=>{});emit(state(2));
   const sheet=setup(),release=shared.subscribe(sheet.updates.invalidate);
@@ -99,7 +98,7 @@ test('a newly opened sheet receives an index change that arrived while its initi
 
 test('newer events supersede queued index replay and disposal cancels it',async()=>{
   let emit;const abort=new AbortController();
-  const shared=createActorUpdates({events:{on:(_name,handler)=>{emit=handler;return()=>{};}}},abort.signal);
+  const shared=createActorUpdates({actors:{onChange:handler=>{emit=handler;return {remove(){}};}}},abort.signal);
   shared.subscribe(()=>{});emit(state(2));
   const versions=[];shared.subscribe(value=>versions.push(value.actors[0].version));emit(state(3));
   await tick();assert.deepEqual(versions,[3]);

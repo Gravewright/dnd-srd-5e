@@ -105,7 +105,6 @@ test('each ray keeps its target, its attack and its damage',async()=>{
 test('Hold Person paralyses who failed until the concentration ends',async()=>{
   for(const edition of ['2014','2024']){
     const item=spell(edition,'Hold Person'),w=world(edition,item),client=w.client(),amends=[];
-    client.api.events={on:()=>()=>{}};
     const {controller,start}=cast(w,client,item),action=await start();
     const links=createEffectLinks({api:client.api,storage:client.storage,amend:controller.amend,areas:{remove:async(...args)=>amends.push(args)}});
     const target={actorId:'monster',tokenId:'enemy',sceneId:'scene'};
@@ -148,15 +147,15 @@ test('an area ends with its concentration, and the marker is removed once',async
 });
 
 test('token sheets are followed from the open scene, never without one',async()=>{
-  const seen=[],on=(name,handler)=>{const row={name,handler};seen.push(row);return ()=>seen.splice(seen.indexOf(row),1);},controller=new AbortController();
+  const seen=[],controller=new AbortController();
   let read=0;const updates={subscribe:()=>()=>{}},storage={table:{get:async()=>({value:[{actorId:'monster',tokenId:'enemy'}]}),set:async()=>{}}};
-  const api={events:{on:()=>assert.fail('The table mount has no scene to read tokens from.')},actors:{sheet:async()=>{read++;return {data:{concentrationTargets:[{castId:'x'}],concentration:{active:true,castId:'x'}}};}}};
-  const links=createEffectLinks({api,storage,amend:async()=>{},areas:{}});
-  links.mount({context:{role:'gm'}},updates);await links.idle();assert.equal(read,1);
-  links.mountScene({context:{role:'gm'},api:{events:{on}}});assert.equal(seen.length,0);
-  links.mountScene({context:{role:'gm',sceneId:'scene'},api:{events:{on}},signal:controller.signal});assert.deepEqual(seen.map(row=>row.name),['tokens.changed']);
-  seen[0].handler({tokens:[{id:'enemy',version:1}]});await links.idle();assert.equal(read,1,'The first list is only the starting point.');
-  seen[0].handler({tokens:[{id:'enemy',version:2}]});await links.idle();assert.equal(read,2);
+  const api={tokens:{onChange:handler=>{const row={handler};seen.push(row);return {remove(){seen.splice(seen.indexOf(row),1);}};}},actors:{sheet:async()=>{read++;return {data:{concentrationTargets:[{castId:'x'}],concentration:{active:true,castId:'x'}}};}}};
+  const links=createEffectLinks({api,storage,role:'gm',amend:async()=>{},areas:{}});
+  links.mount(updates);await links.idle();assert.equal(read,1);assert.equal(seen.length,0);
+  links.mountScene({context:{sceneId:'scene'},signal:controller.signal});assert.equal(seen.length,1);
+  seen[0].handler({sceneId:'other',tokens:[{id:'enemy',version:7}]});
+  seen[0].handler({sceneId:'scene',tokens:[{id:'enemy',version:1}]});await links.idle();assert.equal(read,1,'The first list is only the starting point.');
+  seen[0].handler({sceneId:'scene',tokens:[{id:'enemy',version:2}]});await links.idle();assert.equal(read,2);
   controller.abort();assert.equal(seen.length,0);
 });
 

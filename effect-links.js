@@ -15,8 +15,8 @@ export function endedLinks(data){
   const focus=data?.concentration;
   return (data?.concentrationTargets||[]).filter(row=>!(focus?.active&&focus.castId===row.castId));
 }
-export function createEffectLinks({api,storage,amend,areas,signal}){
-  let role='player',queue=Promise.resolve(),versions=new Map(),tokens=new Map();
+export function createEffectLinks({api,storage,amend,areas,signal,role='player'}){
+  let queue=Promise.resolve(),versions=new Map(),tokens=new Map();
   const store=()=>role==='gm'?storage.table:storage.user,stopped=()=>signal?.aborted;
   const run=task=>{queue=queue.then(()=>stopped()?undefined:task()).catch(error=>{if(!stopped()&&!['stale_context','cancelled'].includes(error?.code))console.error(error);});return queue;};
   async function listed(change){
@@ -65,18 +65,15 @@ export function createEffectLinks({api,storage,amend,areas,signal}){
     const {next,moved,any}=changed(tokens,payload?.tokens||[],row=>row.version);tokens=next;
     return any?check(caster=>caster.tokenId&&moved(caster.tokenId)):undefined;
   }
-  function mount(block,updates){
-    role=block.context.role==='gm'?'gm':'player';
-    const releases=[updates.subscribe(payload=>void actors(payload))];
-    const dispose=()=>{for(const off of releases.splice(0))off?.();};
-    block.signal?.addEventListener('abort',dispose,{once:true});void check();return dispose;
+  function mount(updates){
+    const release=updates.subscribe(payload=>void actors(payload));
+    signal?.addEventListener('abort',release,{once:true});void check();return release;
   }
   /** Token sheets are followed from the open scene: the host reads tokens by scene. */
-  function mountScene(block){
-    if(!block.context.sceneId)return;
+  function mountScene({context,signal}){
     tokens=new Map();
-    const dispose=block.api.events.on('tokens.changed',payload=>void moved(payload));
-    block.signal?.addEventListener('abort',dispose,{once:true});return dispose;
+    const watch=api.tokens.onChange(payload=>{if(payload.sceneId===context.sceneId)void moved(payload);});
+    signal?.addEventListener('abort',()=>watch.remove(),{once:true});return watch.remove;
   }
   return {mount,mountScene,watch,actors,tokens:moved,check,idle:()=>queue};
 }

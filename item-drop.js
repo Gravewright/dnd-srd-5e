@@ -77,21 +77,22 @@ export function attunedItems(draft,path,id,value){
   return {[`sheet.${collection}`]:structuredClone(draft[collection].map(item=>item.id===id?{...item,attuned:value===true}:item))};
 }
 
-export function acceptsItemDrop(transfer,context){
+export function acceptsItemDrop(transfer){
   return !!transfer&&(transfer.types.includes(ITEM)||transfer.types.includes(COMPENDIUM));
 }
 
-// Sheet copies come from live authorized reads; a drop never creates a library item.
-export async function droppedItem(transfer,{api,context,accepts,t}){
+// Sheet copies come from live authorized reads, which refuse documents of another table.
+// A drop never creates a library item.
+export async function droppedItem(transfer,{api,accepts,t}){
   const fail=()=>{throw Object.assign(Error(t('itemDropUnsupported')),{code:'unsupported_item'});};
   if(transfer.types.includes(ITEM)){
     const ref=JSON.parse(transfer.getData(ITEM));
-    if(ref.tableId!==context.tableId||typeof ref.id!=='string')fail();
+    if(typeof ref?.id!=='string')fail();
     const item=await api.items.get(ref.id);if(!item.canOpen||!accepts(item))fail();return item;
   }
   if(!transfer.types.includes(COMPENDIUM))fail();
   const ref=JSON.parse(transfer.getData(COMPENDIUM));
-  if(ref.campaign!==context.tableId||ref.kind!=='item'||typeof ref.id!=='string'||typeof ref.packId!=='string')fail();
+  if(ref?.kind!=='item'||typeof ref.id!=='string'||typeof ref.packId!=='string')fail();
   const raw=await api.compendiums.read({packId:ref.packId,id:ref.id});
   const document=compendiumItem(raw,ref.id);if(!document)fail();
   const item={...structuredClone(document),canOpen:true,canEdit:false};

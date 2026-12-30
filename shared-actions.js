@@ -46,6 +46,17 @@ export function createSharedActions({api,controller,mechanicsOf,attach,signal,no
       const {actors=[]}=await api.actors.state();for(const id of messageIds)if(!handled.has(id))lines.set(id,now());
       return run(()=>read(actors.filter(row=>row.actorType==='character').slice(0,PARTY).map(row=>row.id)));
     },
+    /** The first messages on the screen were there before this page; the others arrive one by one. */
+    follow(chat){
+      const seen=new Set();let first=[],timer;
+      const begin=()=>{const waiting=first.filter(message=>!message.roll).slice(-20).map(message=>message.id);first=null;void this.restore(waiting).catch(error=>{if(!stopped())console.error(error);});};
+      const release=chat.follow(message=>{
+        if(seen.has(message.id))return;seen.add(message.id);
+        if(!first)return void this.message(message);
+        first.push(message);timer??=setTimeout(begin,100);
+      });
+      signal?.addEventListener('abort',()=>{release();clearTimeout(timer);},{once:true});
+    },
     idle:()=>queue,
   };
 }

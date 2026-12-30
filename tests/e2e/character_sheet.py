@@ -17,7 +17,7 @@ from combat import start_fixture
 from combat_order import show_tracker
 from i18n import set_language
 from review_server import default_archive, host_root
-from waiting import until
+from waiting import close_windows, until
 
 GOBLIN = {'2014': 'Goblin', '2024': 'Goblin Warrior'}
 LANGUAGES = ('en', 'pt-BR', 'es')
@@ -100,8 +100,7 @@ class Seat:
         expect(self.page.locator('.gw5-roll-modal')).to_have_count(0, timeout=15000)
 
     def leave(self):
-        for _window in range(self.page.locator('.gw5-activity-modal').count()):
-            self.page.locator('.gw5-activity-modal .gw5-close').last.click()
+        close_windows(self.page, '.gw5-activity-modal')
 
     def type_hp(self, text):
         self.press('[data-gw5-key=hp]')
@@ -341,7 +340,7 @@ def main():
     if args.seed:
         seed = json.loads(args.seed.read_text(encoding='utf-8'))
     else:
-        process, log, seed = start_fixture(host_root(args.host_root, allow_current=True), args.output.resolve(), args.archive.resolve(), args.port)
+        process, log, seed = start_fixture(host_root(args.host_root), args.output.resolve(), args.archive.resolve(), args.port)
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(args=['--no-sandbox'], **({'executable_path': args.chromium} if args.chromium else {}))

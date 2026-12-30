@@ -17,31 +17,22 @@ import {openCharacterBuilder,openLevelUp} from './character-builder-ui.js';
 const ABILITY_LABELS={str:'dnd5e.ui.forca',dex:'dnd5e.ui.destreza',con:'dnd5e.ui.constituicao',int:'dnd5e.ui.inteligencia',wis:'dnd5e.ui.sabedoria',cha:'dnd5e.ui.carisma'};
 
 function element(doc,tag,cls,text) { const e=doc.createElement(tag); if(cls)e.className=cls; if(text!==undefined)e.textContent=text; return e; }
-export function openModal(api,doc,title,signal,closeLabel='Close',opener=doc.activeElement) {
-  const d=element(doc,'section','gw5-modal');
-  d.setAttribute('translate','no');
-  d.setAttribute('aria-label',title);d.dataset.movable='';
-  const header=element(doc,'header','gw5-modal-title',title), close=element(doc,'button','gw5-close','×');
-  header.dataset.moveHandle='';
-  close.type='button';close.setAttribute('aria-label',closeLabel);close.onclick=()=>d.close();header.append(close);d.append(header);
-  const abort=()=>d.close(true);signal?.addEventListener('abort',abort,{once:true});
-  d.addEventListener('close',()=>{
-    signal?.removeEventListener('abort',abort);
-    queueMicrotask(()=>{if(!signal?.aborted&&opener?.isConnected&&!opener.disabled&&!opener.closest('[inert]'))opener.focus();});
-  },{once:true});
-  return api.ui.openModal(d,{nested:true});
-}
-
-export async function mountSheet(block, system, isItem=false, initialView) {
-  const {root,context,api,signal,storage}=block, doc=root.ownerDocument, t=(key,params)=>api.i18n.t(key,params);
+/** Draws the open window `sheet` in `root`; `initialView` is the document it already read. */
+export async function mountSheet({root,context,api,signal,storage,sheet}, system, isItem=false, initialView) {
+  const doc=root.ownerDocument, t=(key,params)=>api.i18n.t(key,params);
   root.setAttribute('translate','no');
-  let view=initialView??(isItem ? await api.items.get(context.itemId) : await api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{}));
-  if(signal.aborted)return;
+  const shown=()=>({...(isItem?sheet.item:sheet.actor),data:sheet.data,canEdit:sheet.canEdit});
+  /** Only the window itself can read a sheet that is presented to this member. */
+  async function readSheet(){
+    if(sheet&&!sheet.canEdit){const value=shown();if(value.version>=view.version&&value.sheetVersion>=view.sheetVersion)return value;}
+    return api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{});
+  }
+  let view=initialView;
   const type=view.type || context.actorType, schema=system.schemas[isItem?'item':type];
   const compendiumOnly=!isItem&&type==='character',editableCopies=new WeakSet();
   const writable=path=>!compendiumOnly||isCharacterFieldEditable(path)||player?.editing===true&&isCharacterManualField(path,draft);
   const layout=system.layouts[isItem?`items/${type}`:type];
-  if(!layout || !schema)throw Error(t('unsupported'));
+  if(!layout || !schema)throw Object.assign(Error('unsupported'),{code:'unsupported'});
   let setting=await storage.table.get('rules'), edition=selectedEdition(setting?.value);
   requireEdition(view.data,edition);
   if(signal.aborted)return;
@@ -112,16 +103,15 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       if(drops===dropQueue&&upload===uploadPromise&&!work.size)return;
     }
   }
-  root.closest('.gw-window,.item-sheet,.gw5-combat-sheet')?.addEventListener('gravewright:sheet-flush',event=>event.detail.waitUntil(flushAll().catch(e=>{error(e);throw e;})),{signal});
+  sheet?.beforeClose(()=>flushAll().catch(e=>{error(e);throw e;}));
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
-  function managedModal(title,opener=actionSource||doc.activeElement){
+  function managedModal(title,{opener=actionSource||doc.activeElement,width}={}){
     const entryId=opener?.closest('[data-entry-id]')?.dataset.entryId;
     const option=opener?.dataset.gw5Options,label=opener?.getAttribute('aria-label')||opener?.textContent;
-    const modal=openModal(api,doc,title,signal,t('close'),opener);editing++;
+    const modal=system.openModal(title,{signal,opener,width});editing++;
     modalWindows.add(modal);modal.addEventListener('close',()=>modalWindows.delete(modal),{once:true});
-    modal.addEventListener('gravewright:sheet-flush',event=>event.detail.waitUntil((async()=>{await Promise.all([...work]);await flush();})().catch(e=>{error(e);throw e;})));
     modal.addEventListener('close',()=>{
-      editing--;void updates?.resume();for(const indicator of indicators)if(!indicator.isConnected)indicators.delete(indicator);
+      editing--;if(changes!==saved)void flush().catch(error);void updates?.resume();for(const indicator of indicators)if(!indicator.isConnected)indicators.delete(indicator);
       // Editors redraw their source after close; restore its replacement button.
       queueMicrotask(()=>{
         if(signal.aborted||opener?.isConnected)return;
@@ -187,13 +177,16 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     for(const finish of pendingResolutions)await finish();
     await refreshEdition();if(!editionAvailable)return;requireEdition(item?.data,edition);await flush();
     const metadata=system.actions[actionId];if(!metadata)return;
-    const d=managedModal(t(metadata.label?.startsWith('@')?'roll':metadata.label||'roll'),opener);
+    const d=managedModal(t(metadata.label?.startsWith('@')?'roll':metadata.label||'roll'),{opener,width:460});
     d.classList.add('gw5-roll-modal');
     let submitting,finishRoll,retryFinish,deferFinish=false;
     const settle=async()=>{await submitting;if(!deferFinish)await finishRoll?.();};
     rollWindows.set(d,settle);
-    d.addEventListener('gravewright:sheet-flush',event=>event.detail.waitUntil(settle()));
-    d.addEventListener('close',()=>rollWindows.delete(d),{once:true});
+    d.addEventListener('close',()=>{
+      rollWindows.delete(d);
+      // A roll already sent still reaches the sheet, which waits for it before closing.
+      const last=settle().catch(error).finally(()=>work.delete(last));work.add(last);
+    },{once:true});
     const form=element(doc,'form','gw5-modal-body');d.append(form);
     const options={kind:'check',mode:metadata.formula.includes('1d20')&&shortcut||'normal',extraModifier:0,extraDice:'',visibility:'public',critical:lastAttacks.get(item?.id)==='critical',...overrides};
     const skill=actionId.startsWith('roll.skill.')?actionId.slice(11):null;
@@ -208,7 +201,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     if(ability&&!options.concentration){
       const kind=select('kind','kind',[['check','abilityCheck'],['save','dnd5e.ui.salvaguarda']]);
       options.kind=actionId.startsWith('roll.save.')?'save':'check';kind.value=options.kind;
-      kind.onchange=()=>{options.kind=kind.value;const title=t(system.actions[`roll.${options.kind}.${ability}`].label);d.querySelector('.gw5-modal-title').firstChild.nodeValue=title;d.setAttribute('aria-label',title);};
+      kind.onchange=()=>{options.kind=kind.value;const title=t(system.actions[`roll.${options.kind}.${ability}`].label);d.rename(title);};
     }
     if((ability||actionId.startsWith('roll.save.'))&&!options.concentration)select('saveAgainst','saveAgainst',[['','ordinarySave'],['charmed','conditionCharmed'],['poisoned','conditionPoisoned'],['frightened','conditionFrightened'],['magicalSleep','magicalSleep']]);
     if(metadata.formula.includes('1d20')){
@@ -331,7 +324,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     box.append(element(doc,'strong','',t(node.labelKey)),field({type:'numberField',path:node.valuePath,labelKey:'current'},owner,callback),element(doc,'span','','/'),field({type:'numberField',path:node.maxPath,labelKey:'maximum'},owner,callback));return box;
   }
   async function editEmbedded(entry,commit,{onClose=render,editable=view.canEdit&&!compendiumOnly}={}) {
-    const d=managedModal(entry.name),form=element(doc,'form','gw5-modal-body');d.classList.add('gw5-embedded-editor');d.append(form);
+    const d=managedModal(entry.name,{width:620}),form=element(doc,'form','gw5-modal-body');d.classList.add('gw5-embedded-editor');d.append(form);
     let copy=defaults(system.schemas.item,entry.data),copyName=entry.name;
     if(editable)editableCopies.add(copy);
     if(entry.data?.trained===undefined)delete copy.trained;
@@ -395,7 +388,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         const controls=[...shell.querySelectorAll('button,input,select,textarea'),...details.querySelectorAll('button,input,select,textarea')].map(control=>[control,control.disabled]);
         uploading=true;for(const [control] of controls)control.disabled=true;
         try {
-          await flush();await block.host.call('actor.image.upload',{id:context.actorId,kind,file});
+          await flush();await api.actors.uploadImage({id:context.actorId,kind,file});
           view=await api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{});
           if(!signal.aborted){draft=derive(view.data,type,schema,edition);name=view.name;}
         }catch(e){error(e);throw e;}finally{uploading=false;for(const [control,disabled] of controls)if(control.isConnected)control.disabled=disabled||!view.canEdit;render();if(details.isConnected&&(view.portraitUrl||view.tokenUrl)){details.querySelector('.gw5-portrait-framing')?.remove();details.append(portraitFraming());}}
@@ -421,7 +414,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     return box;
   }
   function openToken(){const modal=managedModal(t('tokenOptions')),body=element(doc,'div','gw5-modal-body');modal.append(body);const options=tokenOptions();options.open=true;body.append(options,saveIndicator());}
-  const openPresets=async()=>{await flush();await openEffectPresets({api,doc,signal,system,source:{actorId:context.actorId,tokenId:context.tokenId},openModal:managedModal});};
+  const openPresets=async()=>{await flush();await openEffectPresets({api,signal,system,source:{actorId:context.actorId,tokenId:context.tokenId},openModal:managedModal});};
   async function openRest(kind){
     const source=actionSource;await refreshEdition();if(!editionAvailable)return;await flush();
     const prior=actionSource;try{actionSource=source;automation.rest(kind);}finally{actionSource=prior;}
@@ -471,7 +464,7 @@ export async function mountSheet(block, system, isItem=false, initialView) {
       draft=derive(plan.data,type,schema,edition);mark();await flush();render();
     }finally{builderBusy=false;shell.inert=false;void updates?.resume();}
   }
-  async function useActivity(path,item){await refreshEdition();if(!editionAvailable)return;requireEdition(item?.data,edition);await flush();const maps=context.sceneId?null:await api.maps.state();return system.activityUI.open({doc,source:{actorId:context.actorId,tokenId:context.tokenId||null,sceneId:context.sceneId||maps?.navigatingMapId||maps?.activeMapId},collection:path.replace(/^sheet\./,''),item});}
+  async function useActivity(path,item){await refreshEdition();if(!editionAvailable)return;requireEdition(item?.data,edition);await flush();return system.activityUI.open({doc,source:await actionSourceOf(),collection:path.replace(/^sheet\./,''),item});}
   const actionSourceOf=async()=>system.activityUI.context({actorId:context.actorId,tokenId:context.tokenId||null,sceneId:context.sceneId||null});
   const actionError=cause=>{if(signal.aborted)return;notice.textContent=t(cause?.code&&api.i18n.has(cause.code)?cause.code:'activityError');notice.hidden=false;};
   async function runAction(kind,item,address){
@@ -506,11 +499,11 @@ export async function mountSheet(block, system, isItem=false, initialView) {
     const destination=item=>itemDestination(layout,item,{edition,role:context.role,canEdit:view.canEdit});
     const surface=root.closest('.gw-window')||root;
     surface.addEventListener('dragover',event=>{
-      if(!view.canEdit||builderBusy||!acceptsItemDrop(event.dataTransfer,context))return;
+      if(!view.canEdit||builderBusy||!acceptsItemDrop(event.dataTransfer))return;
       event.preventDefault();event.dataTransfer.dropEffect='copy';
     },{signal});
     surface.addEventListener('drop',event=>{
-      if(!view.canEdit||builderBusy||!acceptsItemDrop(event.dataTransfer,context))return;
+      if(!view.canEdit||builderBusy||!acceptsItemDrop(event.dataTransfer))return;
       event.preventDefault();event.stopPropagation();
       // Read the payload while the browser's drag data store is still available.
       const payloads=new Map([...event.dataTransfer.types].map(type=>[type,event.dataTransfer.getData(type)]));
@@ -523,10 +516,10 @@ export async function mountSheet(block, system, isItem=false, initialView) {
         if(compendiumOnly){
           const raw=transfer.getData('application/x-gravewright-compendium'),own=transfer.getData('application/x-gravewright-item');
           const ref=raw||own?JSON.parse(raw||own):null;
-          if(!ref||typeof ref.id!=='string'||(raw?ref.campaign!==context.tableId||ref.kind!=='item'||typeof ref.packId!=='string':ref.tableId!==context.tableId))throw Object.assign(Error('unsupported_item'),{code:'unsupported_item'});
+          if(typeof ref?.id!=='string'||raw&&(ref.kind!=='item'||typeof ref.packId!=='string'))throw Object.assign(Error('unsupported_item'),{code:'unsupported_item'});
           await system.characterSources.refresh();
           item=raw?{...await system.characterSources.read(ref,{edition}),canOpen:true,canEdit:false}:await system.characterSources.tableItem(ref.id);
-        }else item=await droppedItem(transfer,{api,context,accepts:item=>!signal.aborted&&!!destination(item),t});
+        }else item=await droppedItem(transfer,{api,accepts:item=>!signal.aborted&&!!destination(item),t});
         if(signal.aborted)return;
         const sourceGeneration=compendiumOnly?system.characterSources.generation:undefined;
         const target=destination(item);
@@ -558,9 +551,9 @@ export async function mountSheet(block, system, isItem=false, initialView) {
   const changedEdition=()=>void refreshEdition().catch(error);system.listeners.add(changedEdition);signal.addEventListener('abort',()=>system.listeners.delete(changedEdition),{once:true});
   if(!isItem){
     updates=createSheetRefresh({context,signal,current:()=>view,busy:()=>pending||uploading||editing||builderBusy||changes!==saved,
-      read:()=>api.actors.sheet(context.actorId,context.tokenId?{tokenId:context.tokenId}:{}),error,
+      read:readSheet,error,
       apply:current=>{if(current.sheetVersion!==view.sheetVersion||current.version!==view.version||current.canEdit!==view.canEdit){view=current;draft=derive(view.data,type,schema,edition);name=view.name;render();}}});
-    const release=system.actorUpdates?system.actorUpdates.subscribe(updates.invalidate):api.events.on('actors.changed',updates.invalidate);
-    signal.addEventListener('abort',release,{once:true});
+    const release=system.actorUpdates.subscribe(updates.invalidate),watch=sheet?.onChange(()=>{if(!sheet.canEdit||!view.canEdit)updates.invalidate();});
+    signal.addEventListener('abort',()=>{release();watch?.remove();},{once:true});
   }
 }

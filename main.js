@@ -1,10 +1,8 @@
-import {selectedEdition} from './edition.js';
-import {mountSheet,openModal} from './sheet.js';
+import {mountSheet} from './sheet.js';
+import {lifetime,loadStyles,openModal} from './host.js';
 import {createChatRolls} from './chat-rolls.js';
 import {createCatalog} from './catalog.js';
 import {mountTracker} from './tracker.js';
-import {createLegacyCompatibility} from './legacy.js';
-import {openLegacyMigration} from './legacy-ui.js';
 import {mountEffectPresets} from './effect-presets-ui.js';
 import {createActivityUI} from './activity-ui.js';
 import {createAreaPlacement} from './area-placement.js';
@@ -13,117 +11,93 @@ import {createSharedActions} from './shared-actions.js';
 import {createSpellSource} from './spell-source.js';
 import {createMonsterActions} from './monster-actions-ui.js';
 import {createActorUpdates} from './sheet-updates.js';
-import {createCharacterSources,mergeCharacterRules,SRD_SOURCE_EDITIONS,TABLE_ITEMS} from './character-sources.js';
+import {createCharacterSources} from './character-sources.js';
 import {mountDeathMarkers} from './death-marker.js';
-import {renderCharacterSources} from './character-sources-ui.js';
+import {createTableSettings} from './table-settings.js';
 
-/** Follow what this browser keeps for its casters and, for the GM, what players hand over. */
-function mountCasting(block,system) {
-  const releases=[system.effectLinks.mount(block,system.actorUpdates)];
-  if(block.context.role==='gm') {
-    const {sharedActions}=system,api=block.api||host.api,surface=block.root.parentElement?.closest('#chat-panel')??block.root.parentElement;
-    releases.push(system.actorUpdates.subscribe(payload=>void sharedActions.actors(payload)),api.events.on('chat.message',payload=>void sharedActions.message(payload)));
-    const waiting=[...surface?.querySelectorAll('article[data-message-id]:not(.chat-message--roll)')??[]].slice(-20).map(row=>row.dataset.messageId);
-    void sharedActions.restore(waiting).catch(()=>{});
-  }
-  const dispose=()=>{for(const release of releases.splice(0))release?.();};
-  block.signal?.addEventListener('abort',dispose,{once:true});return dispose;
-}
+const SYSTEM_ID='gravewright.5e-srd';
 
-let host, system, settingsModal,releaseCatalog;
 export default {
-  async start(context) {
-    if(!context.i18n?.register||!context.api?.i18n?.t)throw new Error('DnD 5e SRD requires Gravewright VTT 0.5.0 or newer with the official Translator i18n API.');
-    if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
-    host=context;
-    const {schemas,layouts,locales,actions}=await context.assets.json('system.json');
-    if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
-    context.i18n.register(locales);context.styles.use('styles.css');context.styles.use('board.css');context.styles.use('tracker.css');
-    system={schemas,layouts,actions,listeners:new Set(),chatRolls:createChatRolls(),t:(key,args)=>context.i18n.t(key,args)};
-    system.areas=createAreaPlacement({api:context.api,t:system.t});system.spellSource=createSpellSource(context.api);
-    system.activityUI=createActivityUI(context,system,openModal);
-    system.effectLinks=createEffectLinks({api:context.api,storage:context.storage,amend:system.activityUI.controller.amend,areas:system.areas,signal:context.signal});
-    system.sharedActions=createSharedActions({api:context.api,controller:system.activityUI.controller,mechanicsOf:system.spellSource,signal:context.signal,
-      attach:(action,messageId)=>system?.activityUI.attachShared(action,messageId,document)});
-    system.monsterActions=createMonsterActions(context,system,system.activityUI);
-    system.actorUpdates=createActorUpdates(context.api,context.signal);
-    system.compatibility=createLegacyCompatibility(context);
-    await system.compatibility.refresh().catch(error=>{if(context.signal.aborted||error.code==='cancelled')throw error;});
-    if(context.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
-    const catalog=createCatalog(context.api);
+  async setup(api){
+    const {signal,storage}=api,t=(key,args)=>api.i18n.t(key,args);
+    const [{schemas,layouts,locales,actions},[styles,board,tracker,frame]]=await Promise.all([
+      api.assets.json('system.json'),loadStyles(api,['styles.css','board.css','tracker.css','window.css'])]);
+    api.i18n.register(locales);
+    const host={api,signal,storage};
+    const system={schemas,layouts,actions,listeners:new Set(),t,styles:[styles,board,tracker]};
+    const changed=()=>{for(const listener of system.listeners)listener();};
+    system.openModal=(title,options)=>openModal({api,styles:system.styles},title,options);
+    system.chatRolls=createChatRolls({api,styles:[styles]});
+    system.areas=createAreaPlacement({api,t,signal,styles:[styles,board]});
+    system.spellSource=createSpellSource(api);
+    system.activityUI=createActivityUI(host,system);
+    const {controller}=system.activityUI;
+    system.effectLinks=createEffectLinks({api,storage,signal,amend:controller.amend,areas:system.areas,role:api.me.role});
+    system.sharedActions=createSharedActions({api,controller,mechanicsOf:system.spellSource,signal,
+      attach:(action,messageId)=>system.activityUI.attachShared(action,messageId,document)});
+    system.monsterActions=createMonsterActions(host,system,system.activityUI);
+    system.actorUpdates=createActorUpdates(api,signal);
+
+    const catalog=createCatalog(api),sources=createCharacterSources({api,storage,signal,i18n:api.i18n}),characters=createCatalog(api,SYSTEM_ID,{sources});
     system.catalog=options=>catalog.load(options);
-    const sources=createCharacterSources(context);system.characterSources=sources;
-    const characterCatalog=createCatalog(context.api,'gravewright.5e-srd',{sources});
-    sources.catalog=options=>characterCatalog.load(options);
-    releaseCatalog=context.api.events.on('compendiums.changed',async({state})=>{
-      if(context.signal.aborted)return;catalog.update(state);sources.updateState(state);
-      try{await sources.refresh();if(context.signal.aborted)return;characterCatalog.update(sources.state);for(const listener of system?.listeners||[])listener();}
-      catch(error){if(!context.signal.aborted)for(const listener of system?.listeners||[])listener();}
+    system.characterSources=sources;sources.catalog=options=>characters.load(options);
+    api.compendiums.onChange(async({state})=>{
+      catalog.update(state);sources.updateState(state);
+      try{await sources.refresh();if(signal.aborted)return;characters.update(sources.state);}catch(error){if(signal.aborted)return;}
+      changed();
     });
-  },
-  register({register}) {
-    register('actor.sheet',{mode:'replace',types:['character','monster'],mount:block=>mountSheet(block,system)});
-    register('item.sheet',{mode:'replace',mount:block=>mountSheet(block,system,true)});
-    register('chat.log',{mode:'augment',mount:block=>{system.chatRolls.mount(block);system.activityUI.mount(block);mountCasting(block,system);}});
-    register('scene.overlay',{mode:'augment',mount:block=>system.areas.mount(block)});
-    if(host.api.capabilities?.().surfaces?.includes('token.conditions'))register('token.conditions',{mode:'augment',mount:async block=>{
-      const {root,context,signal}=block;
-      if(!context.actorId||context.systemId!=='gravewright.5e-srd')return;
-      const binding=mountEffectPresets({api:block.api||host.api,root,signal,system,source:{actorId:context.actorId,tokenId:context.tokenId}});
-      await binding.ready;return binding.dispose;
-    }});
-    register('combat.tracker',{mode:'replace',mount:block=>mountTracker(block,system)});
-    register('scene.controls',{mode:'augment',mount:block=>{mountDeathMarkers(block,system);system.effectLinks.mountScene(block);}});
-  },
-  async customize() {
-    if(settingsModal?.isConnected){settingsModal.focus();return;}
-    await system.compatibility.refresh().catch(error=>{if(host.signal.aborted||error.code==='cancelled')throw error;});
-    if(host.signal.aborted)throw Object.assign(new Error('cancelled'),{code:'cancelled'});
-    const t=(key,params)=>host.i18n.t(key,params),state=await host.api.actors.state();
-    await system.characterSources.refresh();
-    let current=system.characterSources.current;
-    const storedIds=()=>[...(current?.value?.characterSources?.packIds||Object.keys(SRD_SOURCE_EDITIONS)),...current?.value?.characterSources?.tableItems===false?[]:[TABLE_ITEMS]];
-    let packIds=[...storedIds()];
-    if(host.signal.aborted)return;
-    const d=openModal(host.api,document,t('settings'),host.signal,t('close'));settingsModal=d;
-    d.querySelector('button').setAttribute('aria-label',t('close'));
-    const form=document.createElement('form');form.className='gw5-modal-body';d.append(form);
-    const label=document.createElement('label');label.className='gw5-field';label.textContent=t('edition');
-    const select=document.createElement('select');select.name='edition';
-    for(const edition of ['2014','2024']){const option=document.createElement('option');option.value=edition;option.textContent=t('edition'+edition);select.append(option);}
-    select.value=current?.value?.edition||'2014';select.disabled=!state.is_gm;label.append(select);form.append(label);
-    let sourceEditor;
-    const drawSources=()=>{
-      const {packs}=system.characterSources.snapshot,shown=new Set([...packs.map(pack=>pack.id),...Object.keys(SRD_SOURCE_EDITIONS)]);
-      const next=renderCharacterSources({doc:document,t,snapshot:{packs,selectedIds:packIds.filter(id=>shown.has(id))},srdEditions:SRD_SOURCE_EDITIONS,edition:select.value,canEdit:state.is_gm,onChange:ids=>{packIds=[...packIds.filter(id=>!shown.has(id)),...ids];}});
-      if(sourceEditor)sourceEditor.replaceWith(next);else form.append(next);sourceEditor=next;
-    };drawSources();
-    select.onchange=()=>drawSources();
-    if(system.compatibility.current.state!=='absent') {
-      const migration=document.createElement('button');migration.type='button';migration.className='gw5-button';migration.textContent=t('legacy.title');
-      migration.onclick=()=>void openLegacyMigration(host,system);form.append(migration);
+    api.onStop(()=>{sources.dispose();system.actorUpdates.dispose();system.chatRolls.stop();system.listeners.clear();});
+
+    api.sheet.replace((root,sheet)=>{
+      const {kind,actor,item,token}=sheet,{signal,end}=lifetime(api),view={...(item||actor),data:sheet.data,canEdit:sheet.canEdit};
+      const window=sheet.root.closest('.gw-window,.item-sheet');if(window)frame.applyTo(window);
+      const context={itemId:item?.id,actorId:actor?.id,actorType:actor?.type,tokenId:token?.id,role:api.me.role};
+      // A sheet that cannot be drawn says why; the next one still opens.
+      void mountSheet({root,context,api,signal,storage,sheet},system,kind==='item',view).catch(error=>{
+        if(signal.aborted)return;
+        if(!error.code)console.error(error);
+        const notice=document.createElement('p');notice.className='gw5-notice';notice.setAttribute('role','alert');
+        notice.textContent=error.code==='source_edition_mismatch'?t('editionUnavailable'):error.code&&api.i18n.has(error.code)?t(error.code):t('sheetError');
+        root.replaceChildren(notice);
+      });
+      return end;
+    }).style(...system.styles);
+
+    api.combat.replace(root=>{
+      const {signal,end}=lifetime(api);let stop=()=>{},shown;
+      // The panel stays while the member moves between scenes; each scene has its own encounter.
+      const follow=sceneId=>{
+        if(!sceneId||sceneId===shown)return;
+        stop();shown=sceneId;const scene=lifetime(api);stop=scene.end;
+        void mountTracker({root,api,storage,signal:scene.signal,context:{sceneId,role:api.me.role}},system).catch(error=>{if(!scene.signal.aborted)console.error(error);});
+      };
+      follow(api.map.scene?.id);
+      const watch=api.combat.onChange(payload=>follow(payload.sceneId));
+      signal.addEventListener('abort',()=>{watch.remove();stop();},{once:true});
+      return end;
+    }).style(...system.styles);
+
+    api.tokens.addSection((root,{token})=>{
+      if(!token.actorId||token.systemId!==SYSTEM_ID)return;
+      const {signal,end}=lifetime(api);
+      mountEffectPresets({api,root,signal,system,source:{actorId:token.actorId,tokenId:token.id}});
+      return end;
+    },{for:'everyone',types:['character','monster']}).style(...system.styles);
+
+    api.map.onOpen(({scene})=>{
+      const {signal,end}=lifetime(api),context={sceneId:scene.id,role:api.me.role};
+      mountDeathMarkers({api,storage,context,signal},system);
+      system.effectLinks.mountScene({context,signal});
+      return end;
+    });
+
+    system.effectLinks.mount(system.actorUpdates);
+    system.activityUI.follow(document);
+    if(api.me.role==='gm'){
+      system.actorUpdates.subscribe(payload=>void system.sharedActions.actors(payload));
+      system.sharedActions.follow(system.chatRolls);
     }
-    const notice=document.createElement('p');notice.role='alert';form.append(notice);
-    const submit=document.createElement('button');submit.type='submit';submit.className='gw5-button';submit.textContent=t('save');submit.disabled=!state.is_gm;form.append(submit);
-    form.onsubmit=async event=>{
-      event.preventDefault();if(submit.disabled)return;
-      const controls=[...form.querySelectorAll('input, select, button')],disabled=controls.map(control=>control.disabled);
-      controls.forEach(control=>control.disabled=true);form.setAttribute('aria-busy','true');
-      try {
-        current=await host.storage.table.set('rules',mergeCharacterRules(current,{edition:select.value,packIds,tableItems:packIds.includes(TABLE_ITEMS)}),{expectedRevision:current?.revision??null});
-        if(!d.isConnected||host.signal.aborted)return;
-        system.characterSources.updateRules(current);
-        for(const listener of system?.listeners||[])listener();d.close();
-      }catch(error){
-        if(!d.isConnected)return;
-        notice.textContent=t(error.code==='conflict'?'conflict':'saveError');
-        if(error.code==='conflict'){
-          try{await system.characterSources.refresh();if(!d.isConnected)return;current=system.characterSources.current;packIds=[...storedIds()];select.value=current?.value?.edition||'2014';drawSources();}
-          catch{if(d.isConnected)notice.textContent=t('saveError');}
-        }
-      }
-      finally{controls.forEach((control,index)=>control.disabled=disabled[index]);form.setAttribute('aria-busy','false');}
-    };
+
+    createTableSettings({api,storage,signal,system,changed});
   },
-  stop() {settingsModal?.close(true);settingsModal=null;releaseCatalog?.();releaseCatalog=null;system?.characterSources?.dispose();system?.actorUpdates.dispose();system?.compatibility.dispose();system?.chatRolls.stop();system?.listeners.clear();system=null;host=null;},
 };

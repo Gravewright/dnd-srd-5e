@@ -1,6 +1,6 @@
-/** Keep sheet-owned actions attached to the host's existing chat messages. */
-export function createChatRolls() {
-  const entries=new Map(),mounts=new Set();
+/** Keep sheet-owned actions with the chat messages they belong to, also when the chat draws them again. */
+export function createChatRolls({api,styles=[]}) {
+  const entries=new Map(),messages=new Map(),followers=new Set();
   let stopped=false;
 
   function disable(entry) {
@@ -10,55 +10,34 @@ export function createChatRolls() {
     entry.node.setAttribute('aria-disabled','true');
   }
 
+  /** Takes the section away; the node keeps its callbacks for when the message is drawn again. */
+  function hide(entry) {
+    entry.node.remove();entry.section?.remove();
+    entry.section=entry.message=undefined;
+  }
+
   function retire(entry) {
     entry.signal?.removeEventListener('abort',entry.abort);
     entry.disabledObserver?.disconnect();
-    entry.node.remove();
+    hide(entry);
   }
 
-  function reconcile() {
+  function show(id) {
+    const entry=entries.get(id),message=messages.get(id);
+    if(!entry||!message||entry.message===message)return;
+    hide(entry);entry.message=message;
+    entry.section=message.addSection(root=>{root.append(entry.node);},{for:'everyone'}).style(...styles);
+  }
+
+  const watch=api.chat.onMessage(message=>{
     if(stopped)return;
-    const destinations=new Map();
-    for(const mount of mounts) {
-      let messages=destinations.get(mount.surface.ownerDocument);
-      if(!messages)destinations.set(mount.surface.ownerDocument,messages=new Map());
-      for(const article of mount.surface.querySelectorAll('article[data-message-id]')) {
-        if(!messages.has(article.dataset.messageId))messages.set(article.dataset.messageId,article);
-      }
-    }
-    for(const [id,entry] of entries) {
-      const article=destinations.get(entry.node.ownerDocument)?.get(id);
-      // Moving this same node retains its callbacks across ACK/history renders.
-      // The parent check also makes our own observer notifications idempotent.
-      if(article&&entry.node.parentElement!==article)article.append(entry.node);
-    }
-  }
-
-  function mount(block) {
-    if(stopped||block.signal?.aborted)return;
-    const parent=block.root.parentElement;
-    // Signed modules have an extra .gw-module-surface wrapper; public mounts do not.
-    const surface=parent?.closest('#chat-panel')??parent;
-    if(!surface)return;
-    const Observer=surface.ownerDocument.defaultView.MutationObserver;
-    const binding={surface,observer:new Observer(reconcile)};
-    mounts.add(binding);
-    binding.observer.observe(surface,{childList:true,subtree:true});
-    let released=false;
-    const release=()=>{
-      if(released)return;
-      released=true;
-      binding.observer.disconnect();mounts.delete(binding);
-      block.signal?.removeEventListener('abort',release);
-      for(const entry of entries.values())if(surface.contains(entry.node))entry.node.remove();
-      reconcile();
+    messages.set(message.id,message);show(message.id);
+    for(const follower of followers)follower(message);
+    return ()=>{
+      if(messages.get(message.id)!==message)return;
+      messages.delete(message.id);const entry=entries.get(message.id);if(entry)hide(entry);
     };
-    binding.release=release;
-    block.signal?.addEventListener('abort',release,{once:true});
-    block.onDispose?.(release);
-    reconcile();
-    return release;
-  }
+  });
 
   function add(messageId,node,signal) {
     if(stopped){node?.remove();return;}
@@ -66,7 +45,7 @@ export function createChatRolls() {
     const id=String(messageId);
     if(!id)return;
     const old=entries.get(id);
-    if(old?.node===node&&old.signal===signal){reconcile();return;}
+    if(old?.node===node&&old.signal===signal){show(id);return;}
     if(old)retire(old);
     const entry={node,signal};
     node.setAttribute('translate','no');
@@ -83,16 +62,23 @@ export function createChatRolls() {
     entries.set(id,entry);
     if(signal?.aborted)entry.abort();
     else signal?.addEventListener('abort',entry.abort,{once:true});
-    reconcile();
+    show(id);
+  }
+
+  /** Hears each message on the screen, those already there included. */
+  function follow(listener) {
+    followers.add(listener);
+    for(const message of [...messages.values()])listener(message);
+    return ()=>followers.delete(listener);
   }
 
   function stop() {
     if(stopped)return;
     stopped=true;
-    for(const binding of [...mounts])binding.release();
+    watch.remove();
     for(const entry of entries.values())retire(entry);
-    entries.clear();
+    entries.clear();messages.clear();followers.clear();
   }
 
-  return {mount,add,stop};
+  return {add,follow,stop,shown:()=>[...messages.keys()]};
 }

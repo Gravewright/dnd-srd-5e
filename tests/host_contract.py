@@ -36,10 +36,8 @@ class ReleasedHostContractTests(TestCase):
         Membership.objects.create(campaign=self.campaign, user=self.player, role='player')
 
     def test_one_system_installs_without_any_server_selection(self):
-        from config.marketplace_apps import selections
         self.assertNotIn('django', self.manifest)
         self.assertFalse(self.manifest['system']['combat']['requiresProvider'])
-        self.assertEqual(selections(self.directory), {})
         self.assertNotIn('gravewright_5e', __import__('sys').modules)
         with zipfile.ZipFile(self.archive) as archive:
             self.assertFalse(any(name.endswith(('.py', '.pyc', '.pyd')) for name in archive.namelist()))

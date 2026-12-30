@@ -7,6 +7,8 @@ from time import monotonic
 
 from playwright.sync_api import sync_playwright, expect
 
+from waiting import close_window
+
 from host_paths import ROOT, MODULE
 SEED = json.loads((ROOT / 'data/5e-review-seed.json').read_text(encoding='utf-8'))
 assert Path(SEED['fixture']).resolve().parent == (ROOT / 'data/5e-review').resolve()
@@ -67,7 +69,7 @@ with sync_playwright() as p:
             modal = page.locator('.gw5-advancement-modal')
             expect(modal).to_be_visible(timeout=90000)
             elapsed = (monotonic() - started) * 1000
-            modal.locator('.gw5-close').click()
+            close_window(modal)
         else:
             expect(sheet.locator('.gw5-header')).to_contain_text(name, timeout=90000)
             elapsed = (monotonic() - started) * 1000

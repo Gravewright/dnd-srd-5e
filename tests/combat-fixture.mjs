@@ -117,7 +117,7 @@ export function fixture({entries,data={},batch=false}={}) {
     await hooks.afterNative?.(call);return clone(result);
   }
   const managers=[];
-  function client({user='gm',gm=true,compatibility={assertReady:async()=>{}},batch:useBatch=batch}={}) {
+  function client({user='gm',gm=true,batch:useBatch=batch}={}) {
     const api={combat:{state:async()=>clone(native)},
       actors:{state:async()=>({is_gm:gm,players:[{id:'player'}],actors:[
         {id:'hero',permissions:{player:'owner'}},{id:'monster',permissions:{}}]}),
@@ -131,7 +131,7 @@ export function fixture({entries,data={},batch=false}={}) {
       if(!gm)return Promise.reject(error('permission_denied'));
       return command('combat','rollInitiativeBatch',payload,options);
     };
-    return {api,storage:{user:storage('user',user),table:storage('table',user)},compatibility};
+    return {api,storage:{user:storage('user',user),table:storage('table',user)}};
   }
   function controller(options={}) {
     const value=createCombatController({...client(options),sceneId:'scene'});

@@ -19,7 +19,7 @@ from monster_actions import Table, login  # Before the scripts folder joins the 
 from character_sources import close_house, save_settings, settings
 from combat import start_fixture
 from review_server import default_archive, host_root
-from waiting import until
+from waiting import close_window, until
 
 ROOT = Path(__file__).resolve().parents[2]
 MESSAGES = json.loads((ROOT / 'locales/en.json').read_text(encoding='utf-8'))
@@ -183,7 +183,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     output = args.output.resolve()
-    process, log, seed = start_fixture(host_root(args.host_root, allow_current=True), output, args.archive.resolve(), args.port, pack_books(output, args.edition))
+    process, log, seed = start_fixture(host_root(args.host_root), output, args.archive.resolve(), args.port, pack_books(output, args.edition))
     srd, species = f'SRD {args.edition}', CAST[args.edition]['species']
     report = {'edition': args.edition}
     try:
@@ -205,7 +205,7 @@ def main():
             boxes = {row.inner_text().split('\n')[0]: row.locator('input').is_checked() for row in modal.locator('.gw5-character-source-head').all()}
             assert boxes[srd] and all(boxes[book] for book in BOOKS), boxes
             report['boxes'] = boxes
-            modal.locator('.gw5-close').click()
+            close_window(modal)
             close_house(page)
             # Every book reaches the same character.
             actor, builder = new_character(page, 'Four books')

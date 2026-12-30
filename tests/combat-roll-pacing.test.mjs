@@ -11,18 +11,11 @@ async function until(predicate) {
   while(performance.now()<deadline){if(predicate())return;await flush();}
   assert.fail('Expected the pending operation to reach its wait.');
 }
-function session(date=NOW) {
-  return {ok:true,headers:{get:()=>new Date(date).toUTCString()},
-    json:async()=>({authenticated:true,account:{name:'Game Master',role:'owner'}})};
-}
-function harness(t,{history=[],signal,serverDate=NOW}={}) {
+function harness(t,{history=[],signal}={}) {
   t.mock.timers.enable({apis:['setTimeout','Date'],now:NOW});
-  const value={history,reads:0,fetches:0,checks:0,calls:[],messages:new Map(),authorize:async()=>{value.checks++;}};
-  value.api={context:{tableId:'table'},chat:{history:async()=>{value.reads++;return structuredClone(value.history);}}};
-  value.pacing=createCombatRollPacing({api:value.api,signal,fetcher:async(path,options)=>{
-    value.fetches++;assert.equal(path,'/api/auth/session');assert.equal(options.cache,'no-store');
-    assert.equal(options.credentials,'same-origin');return session(serverDate);
-  }});
+  const value={history,reads:0,checks:0,calls:[],messages:new Map(),authorize:async()=>{value.checks++;}};
+  value.api={me:{id:'gm'},chat:{history:async()=>{value.reads++;return structuredClone(value.history);}}};
+  value.pacing=createCombatRollPacing({api:value.api,signal});
   value.run=id=>value.pacing.run(id,async()=>{
     value.calls.push(id);
     if(value.messages.has(id))return value.messages.get(id);
@@ -45,7 +38,7 @@ test('twenty cold rolls proceed immediately; forty rolls respect the host window
   await value.tick(8000);assert.equal(value.calls.length,20);
   await value.tick(2000);await rest;
   assert.equal(value.calls.length,40);assert.equal(Date.now(),NOW+10000);
-  assert.equal(value.reads,1);assert.equal(value.fetches,1);
+  assert.equal(value.reads,1);
 });
 
 test('a second rapid batch retains its own allowance after visible chat was cleared',async t=>{
@@ -53,28 +46,28 @@ test('a second rapid batch retains its own allowance after visible chat was clea
   for(let index=0;index<20;index++)await value.run(`first-${index}`);
   value.history=[];value.pacing.start();
   const pending=value.run('second');await flush();
-  assert.equal(value.calls.length,20);assert.equal(value.reads,2);assert.equal(value.fetches,1);
+  assert.equal(value.calls.length,20);assert.equal(value.reads,2);
   await value.tick(10000);await pending;
   assert.equal(value.calls.length,21);
 });
 
-test('a new controller seeds visible history until its first own roll, with a bounded clock-skew wait',async t=>{
+test('a new controller counts the rolls this member already made, with a bounded clock-skew wait',async t=>{
   const history=Array.from({length:20},(_,index)=>({id:`old-${index}`,from:{id:'gm'},at:NOW+60000}));
-  const value=harness(t,{history,serverDate:NOW+60000});
+  const value=harness(t,{history});
   value.history.push(...Array.from({length:20},(_,index)=>({id:`other-${index}`,from:{id:'other'},at:NOW+1000000})));
   const pending=value.run('next');await flush();assert.equal(value.calls.length,0);
   await value.tick(10000);await pending;assert.equal(value.calls.length,1);
   assert.equal(Date.now(),NOW+10000,'Skewed/future timestamps cannot cause an indefinite wait.');
 });
 
-test('the first own roll identifies the author and later history ignores other participants',async t=>{
+test("the history of other participants takes nothing from this member's allowance",async t=>{
   const history=Array.from({length:19},(_,index)=>({id:`other-${index}`,from:{id:'other'},at:NOW}));
   const value=harness(t,{history});
   await value.run('first');assert.equal(Date.now(),NOW);
   value.history.push({id:'other-20',from:{id:'other'},at:NOW});value.pacing.start();
   for(let index=1;index<20;index++)await value.run(`own-${index}`);
   assert.equal(Date.now(),NOW);assert.equal(value.calls.length,20);
-  assert.equal(value.fetches,1);assert.equal(value.reads,2);
+  assert.equal(value.reads,2);
 });
 
 test('replaying an accepted UUID neither waits for another slot nor consumes a new slot',async t=>{

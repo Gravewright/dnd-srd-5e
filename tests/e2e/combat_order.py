@@ -176,12 +176,12 @@ def small_panel_menu(page, tracker, seed, output):
     last = tracker.locator('.gw-combat-combatant').last
     trigger = last.locator('.gw-combat-menu__trigger')
     trigger.click()
-    popup = page.locator('body > .gw5-combat-menu')
+    popup = page.locator('.gw5-combat-layer > .gw5-combat-menu')
     expect(popup.get_by_role('menu')).to_be_visible()
     box = popup.bounding_box()
     assert box and box['x'] >= 8 and box['y'] >= 8, box
     assert box['x'] + box['width'] <= 382 and box['y'] + box['height'] <= 592, box
-    assert popup.evaluate('node=>node.parentElement===document.body')
+    assert popup.evaluate('node=>node.closest(".gw5-combat-layer").parentElement===document.body')
     expect(action(popup, 'combatants/remove')).to_be_visible()
     page.keyboard.press('End')
     assert action(popup, 'combatants/remove').evaluate('node=>node===document.activeElement')

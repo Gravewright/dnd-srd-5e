@@ -71,15 +71,10 @@ export function createDeathMarkers({api,storage,sceneId,signal}) {
   };
 }
 
-export function mountDeathMarkers(block,system) {
-  const {api,storage,context,signal}=block;
-  if(context.role!=='gm'||!context.sceneId||!api.tokens?.deathMarker)return;
+export function mountDeathMarkers({api,storage,context,signal},system) {
+  if(context.role!=='gm')return;
   const markers=createDeathMarkers({api,storage,sceneId:context.sceneId,signal});
-  const releases=[
-    system.actorUpdates.subscribe(payload=>void markers.actors(payload).catch(()=>{})),
-    api.events.on('tokens.changed',payload=>{if(Array.isArray(payload?.tokens))void markers.tokens(payload.tokens);}),
-  ];
-  const dispose=()=>{for(const release of releases.splice(0))release?.();};
-  signal.addEventListener('abort',dispose,{once:true});
-  return dispose;
+  const release=system.actorUpdates.subscribe(payload=>void markers.actors(payload).catch(()=>{}));
+  const watch=api.tokens.onChange(payload=>{if(payload.sceneId===context.sceneId&&Array.isArray(payload.tokens))void markers.tokens(payload.tokens);});
+  signal.addEventListener('abort',()=>{release();watch.remove();},{once:true});
 }

@@ -17,7 +17,7 @@ from combat import start_fixture
 from combat_order import action, settled, show_tracker
 from i18n import set_language
 from review_server import default_archive, host_root
-from waiting import until
+from waiting import close_window, close_windows, until
 
 CAST = {'2014': ['Adult Red Dragon', 'Lich', 'Goblin', 'Hydra', 'Ghoul'], '2024': ['Adult Red Dragon', 'Lich', 'Goblin Warrior', 'Hydra', 'Ghoul']}
 
@@ -101,8 +101,7 @@ class Table:
         return sheet
 
     def close(self):
-        for button in reversed(self.gm.locator('.gw5-activity-modal .gw5-close').all()):
-            button.click()
+        close_windows(self.gm, '.gw5-activity-modal')
         for button in reversed(self.gm.locator('.actor-directory__sheet [data-window=close]').all()):
             button.click()
 
@@ -132,7 +131,7 @@ def main():
     if args.seed:
         seed = json.loads(args.seed.read_text(encoding='utf-8'))
     else:
-        process, log, seed = start_fixture(host_root(args.host_root, allow_current=True), args.output.resolve(), args.archive.resolve(), args.port)
+        process, log, seed = start_fixture(host_root(args.host_root), args.output.resolve(), args.archive.resolve(), args.port)
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(args=['--no-sandbox'], **({'executable_path': args.chromium} if args.chromium else {}))
@@ -188,7 +187,7 @@ def breath(table, output):
         press(window, '.gw5-activity-batch button:nth-of-type(1)')
         resisted = targets(window, 'Lich').locator('[data-gw5-resistance]')
         if not resisted.count():  # The lich passed this time; the breath is repeated until it fails.
-            window.locator('.gw5-close').click()
+            close_window(window)
             table.patch(dragon, "for(const row of data.monsterActions)if(row.data.rechargeRoll)row.data.rechargeRoll.ready=true;")
             table.close()
             continue

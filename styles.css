@@ -6,22 +6,14 @@
 @font-face{font-family:'Gravewright Source Serif';font-style:normal;font-weight:400;font-display:swap;src:url('./assets/fonts/source-serif-4-400-latin-ext.woff2') format('woff2');unicode-range:U+100-12B,U+12E-130,U+134-151,U+154-165,U+168-17F,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1CD-1DC,U+1E6-1E7,U+1F8-1F9,U+218-21B,U+237,U+251,U+259,U+261,U+2C7-2CC,U+2DD,U+1E0C-1E0F,U+1E20-1E21,U+1E24-1E25,U+1E2A-1E2B,U+1E36-1E3B,U+1E3E-1E3F,U+1E42-1E49,U+1E5A-1E63,U+1E6C-1E6F,U+1E80-1E85,U+1E8E-1E8F,U+1E92-1E93,U+1E97,U+1E9E,U+1EF2-1EF9,U+2020,U+20A9,U+20AB,U+20B9-20BA,U+20BD,U+2113;}
 @font-face{font-family:'Gravewright Source Serif';font-style:normal;font-weight:600;font-display:swap;src:url('./assets/fonts/source-serif-4-600-latin.woff2') format('woff2');unicode-range:U+20-7E,U+A0-FF,U+131,U+152-153,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+329,U+2002,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215;}
 @font-face{font-family:'Gravewright Source Serif';font-style:normal;font-weight:600;font-display:swap;src:url('./assets/fonts/source-serif-4-600-latin-ext.woff2') format('woff2');unicode-range:U+100-12B,U+12E-130,U+134-151,U+154-165,U+168-17F,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1CD-1DC,U+1E6-1E7,U+1F8-1F9,U+218-21B,U+237,U+251,U+259,U+261,U+2C7-2CC,U+2DD,U+1E0C-1E0F,U+1E20-1E21,U+1E24-1E25,U+1E2A-1E2B,U+1E36-1E3B,U+1E3E-1E3F,U+1E42-1E49,U+1E5A-1E63,U+1E6C-1E6F,U+1E80-1E85,U+1E8E-1E8F,U+1E92-1E93,U+1E97,U+1E9E,U+1EF2-1EF9,U+2020,U+20A9,U+20AB,U+20B9-20BA,U+20BD,U+2113;}
-:root{--gw5-font:'Gravewright Source Serif',Georgia,'Times New Roman',serif;--gw5-title:'Gravewright Cinzel',Georgia,'Times New Roman',serif;}
-/* Package-local dimensions also support the unchanged released VTT 0.2.3. */
+:scope{--gw5-font:'Gravewright Source Serif',Georgia,'Times New Roman',serif;--gw5-title:'Gravewright Cinzel',Georgia,'Times New Roman',serif;}
+/* Dimensions of this package, whatever the table's own scale. */
 :where(.gw5-sheet,.gw5-modal,.gw5-combat,.gw5-chat-actions,.gw5-roll-context,.gw5-advancement-modal) {
   --space-0:0px;--space-px:1px;--space-half:2px;--space-1:4px;--space-2:8px;
   --space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-7:28px;
   --space-8:32px;--space-10:40px;--space-12:48px;--space-14:56px;--space-16:64px;
   --radius-sm:4px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px;
   --radius-pill:999px;--radius-circle:50%;
-}
-/* Native inline layout preferences and detached/minimized windows keep control. */
-.gw-window:is(.actor-directory__sheet,.token-sheet):has(.gw5-sheet){box-sizing:border-box;}
-.gw-window:is(.actor-directory__sheet,.token-sheet):has(.gw5-sheet):not(.gw-window--detached,.gw-window--minimized){
-  width:min(1000px,calc(100vw - 32px));height:min(760px,calc(100dvh - 32px));
-  left:max(16px,calc((100vw - 1000px)/2));top:16px;right:auto;bottom:auto;
-  min-width:min(320px,calc(100vw - 32px));min-height:min(280px,calc(100dvh - 32px));
-  max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);
 }
 .gw5-sheet {
   --gw5-paper:#071113;--gw5-soft:#101b1d;--gw5-ink:#eee8d9;--gw5-muted:#a3aaa2;
@@ -110,7 +102,6 @@
 .gw5-character-sources-list .gw5-checkbox{display:flex;align-items:flex-start;gap:var(--space-2);font-size:13px;}
 .gw5-character-sources-list .gw5-checkbox input{flex:0 0 auto;width:auto;}
 .gw5-character-sources-list .gw5-checkbox span{overflow-wrap:anywhere;}
-.gw5-modal.gw5-character-builder{width:min(700px,calc(100vw - 32px));}
 .gw5-character-builder .gw5-builder-form{display:grid;gap:var(--space-3);min-width:0;}
 .gw5-character-builder .gw5-builder-abilities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);padding:var(--space-3);min-width:0;}
 .gw5-character-builder .gw5-builder-abilities :is(legend,p){grid-column:1/-1;}
@@ -176,11 +167,11 @@
 .gw5-sheet .gw5-token-options[open] summary{margin-bottom:var(--space-2);}
 .gw5-sheet .gw5-notice{margin:var(--space-2) var(--space-0);color:#ffc1a5;font:13px/1.5 system-ui,sans-serif;}
 
-/* All system windows use the host modal, including nested editors. */
-.ownership-modal-overlay>.table-modal-window.gw5-modal{width:min(610px,calc(100vw - 26px));min-height:0;max-height:calc(100dvh - 42px);padding:var(--space-0);border:1px solid #9d8350;border-radius:var(--radius-sm);background:#0d171a;color:#eee8d9;font:13px/1.5 var(--gw5-font);color-scheme:dark;}
-.gw5-modal .gw5-modal-title{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-1) var(--space-3);border-bottom:1px solid #806b424d;color:#e7d6b1;font:500 15px/1.3 var(--gw5-title);}
-.gw5-modal .gw5-close{min-height:26px;padding:var(--space-0) var(--space-1);border:0;background:none;color:inherit;font:21px var(--gw5-font);cursor:pointer;}
-.gw5-modal .gw5-modal-body{display:grid;gap:var(--space-3);max-height:calc(100vh - 110px);padding:var(--space-3);overflow:auto;}
+/* The system's windows: the frame is the table's, `gw5-modal` is the content. */
+:scope.table-modal-window{min-width:0;min-height:0;max-height:calc(100dvh - 42px);border-color:#9d8350;background:#0d171a;color:#eee8d9;color-scheme:dark;}
+:scope.table-modal-window>header{border-bottom-color:#806b424d;color:#e7d6b1;font-family:var(--gw5-title);}
+.gw5-modal{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:var(--space-0);overflow:hidden;font:13px/1.5 var(--gw5-font);}
+.gw5-modal .gw5-modal-body{display:grid;flex:0 1 auto;gap:var(--space-3);min-height:0;padding:var(--space-3);overflow:auto;}
 .gw5-modal input,.gw5-modal select,.gw5-modal textarea{width:100%;min-height:29px;padding:var(--space-1) var(--space-2);border:1px solid #78735273;border-radius:var(--radius-sm);background:#061013;color:inherit;font:inherit;}
 .gw5-modal .gw5-field{display:grid;gap:var(--space-half);color:#bbbfae;font-size:12px;}
 .gw5-modal .gw5-row{display:flex;flex-wrap:wrap;align-items:end;gap:var(--space-2);}
@@ -192,13 +183,11 @@
 .gw5-modal .gw5-notice{margin:var(--space-1) var(--space-0);color:#ffc1a5;}
 .gw5-modal .gw5-empty{margin:var(--space-0);color:#afb5aa;}
 .gw5-modal .gw5-list{display:grid;gap:var(--space-1);}
-.ownership-modal-overlay>.table-modal-window.gw5-modal.gw5-roll-modal{width:min(460px,calc(100vw - 32px));height:fit-content;min-height:0;max-height:calc(100dvh - 32px);}
-.gw5-modal.gw5-roll-modal>.gw5-modal-body{grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start;gap:var(--space-2);max-height:calc(100dvh - 92px);padding:var(--space-2) var(--space-3);}
+.gw5-modal.gw5-roll-modal>.gw5-modal-body{grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start;gap:var(--space-2);padding:var(--space-2) var(--space-3);}
 .gw5-roll-modal>.gw5-modal-body>:is(.gw5-roll-context,.gw5-notice,.gw5-button,.gw5-checkbox){grid-column:1/-1;}
 .gw5-roll-modal>.gw5-modal-body>.gw5-button{margin-top:var(--space-1);}
 .gw5-roll-modal .gw5-roll-context{padding:var(--space-1) var(--space-0);}
 @media(max-width:360px){.gw5-modal.gw5-roll-modal>.gw5-modal-body{grid-template-columns:minmax(0,1fr);}}
-.ownership-modal-overlay>.table-modal-window.gw5-rest-modal{width:min(550px,calc(100vw - 26px));}
 .gw5-rest-modal .gw5-rest-note{margin:var(--space-0);color:#bfc7b7;font:12px/1.5 system-ui,sans-serif;}
 .gw5-rest-modal .gw5-checkbox{display:flex;align-items:center;gap:var(--space-2);}
 .gw5-rest-modal .gw5-checkbox input{width:16px;min-height:16px;flex:0 0 16px;accent-color:#bca067;}
@@ -290,13 +279,9 @@
 }
 
 /* Item documents share one sheet in the library and in actor sheets. */
-.ownership-modal-overlay>.item-sheet:has(.gw5-item-editor){width:min(620px,calc(100vw - 32px));height:fit-content;min-height:0;max-height:max-content;border-radius:var(--radius-sm);}
-.item-sheet:has(.gw5-item-editor)>form{flex:0 0 auto;height:auto;}
-.item-sheet:has(.gw5-item-editor)>.gw-module-surface{flex:0 1 auto;min-height:0;max-height:calc(100dvh - 72px);overflow:auto;}
 /* No window opens taller than the sheets; one the reader stretches keeps its size. */
-.item-sheet:has(.gw5-item-editor):not([style*=height])>.gw-module-surface{max-height:min(680px,calc(100dvh - 72px));}
-.ownership-modal-overlay>.table-modal-window.gw5-modal:not([style*=height])>.gw5-modal-body{max-height:min(680px,calc(100dvh - 90px));}
-.item-sheet .gw5-sheet:has(>.gw5-item-editor){min-height:0;padding:var(--space-0);background:#0a1315;}
+:scope.table-modal-window:not([style*=height])>.gw5-modal>.gw5-modal-body{max-height:min(680px,calc(100dvh - 90px));}
+.gw5-sheet:has(>.gw5-item-editor){min-height:0;padding:var(--space-0);background:#0a1315;}
 .gw5-item-editor{container:gw5item / inline-size;min-width:0;color:var(--gw5-ink);font:13px/1.45 var(--gw5-font);}
 .gw5-item-editor.gw5-sheet{min-height:0;padding:var(--space-0);background:#0a1315;}
 .gw5-item-editor :is(h2,h3){margin:var(--space-0);font-family:var(--gw5-title);font-weight:500;}
@@ -353,7 +338,6 @@
 .gw5-item-editor .gw5-item-modifiers .gw5-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 70px auto;gap:var(--space-2);}
 .gw5-item-editor .gw5-item-modifiers .gw5-row>*{min-width:0;}
 .gw5-item-editor .gw5-item-modifiers .gw5-list{gap:var(--space-2);}
-.ownership-modal-overlay>.table-modal-window.gw5-modal.gw5-embedded-editor{width:min(620px,calc(100vw - 32px));height:fit-content;min-height:0;max-height:max-content;padding:var(--space-0);}
 .gw5-modal.gw5-embedded-editor>.gw5-modal-body{padding:var(--space-0);gap:var(--space-0);}
 .gw5-modal.gw5-embedded-editor .gw5-footer{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-top:1px solid #c2a36a38;}
 @container gw5item (max-width:520px){
@@ -375,6 +359,7 @@
 fieldset.gw5-condition-grid{margin:var(--space-0);padding:var(--space-2) var(--space-0) var(--space-0);border:0;border-top:1px solid #c2a36a38;}
 fieldset.gw5-condition-grid>legend{padding:var(--space-0) var(--space-2) var(--space-0) var(--space-0);color:var(--gw5-gold);}
 .gw5-condition-settings{padding:var(--space-2) var(--space-0);border-top:1px solid #a68b4d40;}
+:scope.gw-area__section:has(>.gw-area__content>.gw5-chat-actions){gap:var(--space-0);padding:var(--space-0);border:0;}
 .gw5-chat-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-2);padding-top:var(--space-2);border-top:1px solid #a68b4d40;color:#e6e2d3;}
 .gw5-chat-actions>.gw5-field{display:grid;flex:1 1 100px;min-width:0;gap:var(--space-half);font-size:12px;}
 .gw5-chat-actions select,.gw5-chat-actions button{min-height:28px;max-width:100%;padding:var(--space-1) var(--space-2);border:1px solid #a68b4d66;border-radius:var(--radius-sm);background:#0b171a;color:#e6e2d3;font:12px/1.3 var(--gw5-font);}
@@ -386,7 +371,6 @@ fieldset.gw5-condition-grid>legend{padding:var(--space-0) var(--space-2) var(--s
 .gw5-roll-context{padding:var(--space-2) var(--space-0);border-top:1px solid #a68b4d40;color:#a8b7a5;}
 .gw5-roll-context>.gw5-field,.gw5-roll-context>.gw5-checkbox{margin-top:var(--space-2);}
 .gw5-roll-context>fieldset{margin:var(--space-2) var(--space-0) var(--space-0);padding:var(--space-2);border:1px solid #a68b4d40;}
-.gw5-advancement-modal{width:min(610px,calc(100vw - 26px));max-height:calc(100dvh - 42px);}
 .gw5-advancement-form{display:grid;gap:var(--space-3);max-height:74dvh;overflow:auto;}
 .gw5-advancement-hint{margin:var(--space-0);color:#a8b7a5;font-size:13px;line-height:1.5;}
 .gw5-advancement-choice{min-width:0;margin:var(--space-0);padding:var(--space-3);border:1px solid #a68b4d66;background:#0b171a;}
@@ -466,3 +450,5 @@ fieldset.gw5-condition-grid>legend{padding:var(--space-0) var(--space-2) var(--s
 .gw5-creation-option small{color:#b8bbb0;font-size:12px;}
 .gw5-creation-sources{display:flex;flex-wrap:wrap;gap:var(--space-1);}
 .gw5-creation-source{padding:2px var(--space-2);border:1px solid #c2a36a38;border-radius:var(--radius-sm);font-size:13px;}
+.gw5-settings-open{justify-self:start;min-height:30px;padding:var(--space-1) var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;cursor:pointer;}
+.gw5-settings-open:hover:enabled{border-color:var(--accent);}

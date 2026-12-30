@@ -48,7 +48,7 @@ export function combatPhases(state, method) {
     phase('start',entries[index],boundary,method==='nextTurn')];
 }
 
-export function createCombatController({api, storage, sceneId, compatibility, signal, rollPacing, t=key=>key}) {
+export function createCombatController({api, storage, sceneId, signal, rollPacing, t=key=>key}) {
   const key = `combat.scene.${part(sceneId)}`, intentKey = `${key}.intent`;
   let state, actors, publicRecord, intent, operation, journal, owner, recovery, recoveryKey, nativeVersion, nativeSnapshot, freshJournal=false, settling, earlyTokens, plannedVersion;
   const visitedSteps=new Set(),stepRevisions=new Map();
@@ -163,7 +163,7 @@ export function createCombatController({api, storage, sceneId, compatibility, si
     validate?.();
     nativeVersion=state.version;
     nativeSnapshot=state;
-    running();await compatibility?.assertReady();
+    running();
     const publicKind=details.method?`native-${details.method}`:details.scope?`initiative-${details.scope}`:'operation';
     const [owned,previous]=await (early||Promise.all([ownerId(),storage.user.get(intentKey)]));
     let createdIntent=false;

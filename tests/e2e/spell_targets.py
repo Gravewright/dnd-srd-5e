@@ -17,7 +17,7 @@ from monster_actions import CAST as MONSTERS, Table, dismiss_entry, login, press
 from combat import start_fixture
 from i18n import set_language
 from review_server import default_archive, host_root
-from waiting import until
+from waiting import close_window, close_windows, until
 
 CAST = {'2014': ['Adult Red Dragon', 'Goblin', 'Ogre'], '2024': ['Adult Red Dragon', 'Goblin Warrior', 'Ogre']}
 # Squares of each token. The goblin and the ogre stand together; everybody else keeps away from them.
@@ -121,7 +121,7 @@ def hand_over(page, gm, window):
     last = max(map(int, gm.locator('#chat-panel article[data-message-id]').evaluate_all('rows=>rows.map(row=>row.dataset.messageId)')), default=0)
     sent = gm.locator('#chat-panel article[data-message-id]').filter(has=gm.locator('[data-gw5-shared]')).last
     press(window, '[data-gw5-share]')
-    window.locator('.gw5-close').click()
+    close_window(window)
     until(gm, '''last=>[...document.querySelectorAll('#chat-panel article[data-message-id]')].some(row=>Number(row.dataset.messageId)>last&&row.querySelector('[data-gw5-shared]'))''', last)
     if not gm.locator('#chat-panel').is_visible():
         gm.locator('[data-panel=chat]').click()
@@ -133,8 +133,7 @@ def hand_over(page, gm, window):
 
 
 def close(page):
-    for button in reversed(page.locator('.gw5-activity-modal .gw5-close').all()):
-        button.click()
+    close_windows(page, '.gw5-activity-modal')
     for button in reversed(page.locator('.actor-directory__sheet [data-window=close]').all()):
         button.click()
 
@@ -392,7 +391,7 @@ def main():
     if args.seed:
         seed = json.loads(args.seed.read_text(encoding='utf-8'))
     else:
-        process, log, seed = start_fixture(host_root(args.host_root, allow_current=True), args.output.resolve(), args.archive.resolve(), args.port)
+        process, log, seed = start_fixture(host_root(args.host_root), args.output.resolve(), args.archive.resolve(), args.port)
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(args=['--no-sandbox'], **({'executable_path': args.chromium} if args.chromium else {}))

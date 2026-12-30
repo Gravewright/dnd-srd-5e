@@ -6,15 +6,17 @@ import sys
 import tempfile
 import tomllib
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from dev_paths import require_module_api
+
 
 def main():
     source = Path(__file__).resolve().parents[1]
     host = Path(os.environ.get('GRAVEWRIGHT_TEST_HOST_ROOT') or source.parents[2]).resolve()
     if not (host / 'manage.py').is_file():
-        raise RuntimeError('Set GRAVEWRIGHT_TEST_HOST_ROOT to the released Gravewright 0.5.0 checkout.')
+        raise RuntimeError('Set GRAVEWRIGHT_TEST_HOST_ROOT to a Gravewright checkout.')
     host_version = tomllib.loads((host / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
-    if host_version != '0.5.0':
-        raise RuntimeError(f'This compatibility suite requires released VTT 0.5.0; received {host_version}.')
+    require_module_api(host)
     version = json.loads((source / 'manifest.json').read_text(encoding='utf-8'))['version']
     archive = source / 'dist' / f'gravewright-5e-srd-{version}.zip'
     if not archive.is_file():
@@ -44,7 +46,7 @@ def main():
         assert settings.DATABASES['default']['TEST']['NAME'] == ':memory:'
         assert Path(settings.MEDIA_ROOT).is_relative_to(isolated)
         assert Path(settings.GRAVEWRIGHT_MODULES_ROOT).is_relative_to(isolated)
-        print(f'Released VTT {host_version}; browser-only system ZIP; memory databases; isolated media/modules; .env disabled')
+        print(f'VTT {host_version}; browser-only system ZIP; memory databases; isolated media/modules; .env disabled')
         return DiscoverRunner(verbosity=2).run_tests(['host_contract'])
 
 

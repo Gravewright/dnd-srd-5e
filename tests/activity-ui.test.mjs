@@ -29,13 +29,14 @@ function setup(){
   client.api.dice.roll=async(expression,options,receipt)=>({...await roll(expression,options,receipt),id:`message-${receipt.requestId}`});
   return {world,client,controller:createActivityController(client)};
 }
+const opening=doc=>()=>{const window=doc.createElement('window');doc.root.append(window);return window;};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 test('newly drawn action controls stay disabled until the in-flight action has finished',async()=>{
   const {world,client}=setup(),doc=document();let release;
   const gate=new Promise(resolve=>{release=resolve;}),state=client.api.tokens.state;
   client.api.tokens.state=async(...args)=>{await gate;return state(...args);};
-  const ui=createActivityUI(client,{schemas:{character:schema},chatRolls:{add(){}}},()=>{const window=doc.createElement('window');doc.root.append(window);return window;});
+  const ui=createActivityUI(client,{schemas:{character:schema},chatRolls:{add(){}},openModal:opening(doc)});
   await ui.open({doc,source,collection:'weapons',item:weapon});
   const use=doc.querySelectorAll('button').find(button=>button.textContent==='useActivity');
   const pending=use.onclick();
@@ -49,21 +50,21 @@ test('newly drawn action controls stay disabled until the in-flight action has f
 });
 
 test('restoring visible cards reads one compact index and one permission projection instead of every journal',async()=>{
-  const {world,client,controller}=setup(),doc=document(),actions=[];
+  const {world,client,controller}=setup(),doc=document(),actions=[],shown=[];
   for(let index=0;index<100;index++){
     const action=await controller.prepare({source,collection:'weapons',itemId:weapon.id});actions.push(action);
     await controller.roll(action.id,'attack');await controller.roll(action.id,'damage');
   }
   const index=await controller.history({limit:100});assert.equal(index.entries.length,100);
   assert.equal(index.entries.reduce((sum,entry)=>sum+entry.messageIds.length,0),200);
-  for(const entry of index.entries.slice(0,5))for(const id of entry.messageIds){const article=doc.createElement('article');article.dataset.messageId=id;doc.root.append(article);}
+  for(const entry of index.entries.slice(0,5))shown.push(...entry.messageIds);
   let reads=0,writes=0;world.hooks.storage=call=>{if(call.method==='get')reads++;if(call.method==='set'&&call.when==='before')writes++;};
   const previousSheetReads=world.sheetReads.length;
   // Measure the previous restoration algorithm against exactly the same fixture.
   for(const action of await controller.list()){await client.api.actors.sheet(action.source.actorId,{tokenId:action.source.tokenId});await controller.results(action.id);}
   assert.equal(reads,501);assert.equal(world.sheetReads.length-previousSheetReads,100);
   reads=0;writes=0;const before=world.sheetReads.length,attached=[];
-  const ui=createActivityUI(client,{schemas:{character:{}},chatRolls:{add:id=>attached.push(id)}},()=>assert.fail('Restoration must not open a modal.'));
+  const ui=createActivityUI(client,{schemas:{character:{}},chatRolls:{add:id=>attached.push(id),shown:()=>shown},openModal:()=>assert.fail('Restoration must not open a modal.')});
   await ui.restore(doc);
   assert.equal(reads,1);assert.equal(world.sheetReads.length-before,1);assert.equal(writes,0);assert.equal(attached.length,10);
   const callsBefore=world.sheetReads.length;
@@ -84,7 +85,7 @@ test('activity controls and editor fields have translated, stable accessible nam
     client.api.i18n={t,has:key=>Object.hasOwn(messages,key)};
     world.tokens.push({...world.tokens[0],id:'second-linked'});world.tokens.forEach(token=>{token.canControl=true;});
     const system={schemas:{character:schema},chatRolls:{add(){}}};
-    const ui=createActivityUI(client,system,()=>{const window=doc.createElement('window');doc.root.append(window);return window;});
+    const ui=createActivityUI(client,{...system,openModal:opening(doc)});
     await ui.open({doc,source,collection:'weapons',item:weapon});
     const spell={id:'magic',name:'Authored spell',type:'spell',data:{level:1,ritual:true,uses:{max:2,value:2},damage:'1d6'}};
     await ui.open({doc,source,collection:'spells',item:spell});
@@ -108,7 +109,7 @@ test('a player targets only delivered tokens and learns no hidden name or hit po
   const action=await controller.prepare({source,collection:'weapons',itemId:weapon.id});
   await controller.roll(action.id,'damage');
   const reads=[],read=client.api.actors.sheet;client.api.actors.sheet=(id,...args)=>{reads.push(id);return read(id,...args);};
-  const ui=createActivityUI(client,{schemas:{character:schema},chatRolls:{add(){}}},()=>{const window=doc.createElement('window');doc.root.append(window);return window;});
+  const ui=createActivityUI(client,{schemas:{character:schema},chatRolls:{add(){}},openModal:opening(doc)});
   await ui.open({doc,id:action.id});
   const names=doc.querySelectorAll('strong,label').filter(node=>node.tagName==='strong'||node.children.some(child=>'gw5TargetMark' in child.dataset)).map(node=>node.textContent);
   assert.ok(names.includes('combat.unknownCombatant'));

@@ -5,7 +5,8 @@ import {hostModule} from './host-paths.mjs';
 const {createTranslator} = await import(hostModule('gravewright/modules/static/gravewright_modules/i18n.js'));
 const {Lifetime} = await import(hostModule('gravewright/modules/static/gravewright_modules/lifetime.js'));
 import system from '../main.js';
-import {openModal} from '../sheet.js';
+import {openModal} from '../host.js';
+import {recording} from './support/module-api.mjs';
 
 const read=path=>JSON.parse(readFileSync(new URL(`../${path}`,import.meta.url),'utf8'));
 const catalogs=Object.fromEntries(['en','pt-BR','es'].map(locale=>[locale,read(`locales/${locale}.json`)]));
@@ -102,20 +103,14 @@ test('regional and absent-Translator fallbacks use the module catalog without bo
 
 test('real system activation registers translations for mounts and reopening, then its lifetime removes them',async t=>{
   locale('pt-BR');
-  const {life,i18n}=activation(t),stylePaths=[],eventNames=[],registrations=[];
-  await system.start({
-    i18n,signal:life.signal,
-    assets:{json:async path=>{assert.equal(path,'system.json');return {schemas:{},layouts:{},actions:{},locales:catalogs};}},
-    styles:{use:path=>stylePaths.push(path)},
-    api:{i18n,events:{on:name=>{eventNames.push(name);return ()=>{};}}},
-  });
-  t.after(()=>system.stop());
-  assert.deepEqual(stylePaths,['styles.css','board.css','tracker.css']);
-  assert.deepEqual(eventNames,['compendiums.changed']);
-  system.register({register:(domain,options)=>registrations.push([domain,options.mode,typeof options.mount])});
-  assert.deepEqual(registrations,[['actor.sheet','replace','function'],['item.sheet','replace','function'],
-    ['chat.log','augment','function'],['scene.overlay','augment','function'],['combat.tracker','replace','function'],
-    ['scene.controls','augment','function']]);
+  const {life,i18n}=activation(t),{api,added,styles,watched,stop}=recording({i18n,signal:life.signal,
+    assets:{json:async path=>{assert.equal(path,'system.json');return {schemas:{},layouts:{},actions:{},locales:catalogs};}}});
+  globalThis.document={getElementById:()=>null};t.after(()=>{delete globalThis.document;});
+  await system.setup(api);t.after(stop);
+  assert.deepEqual(styles,['styles.css','board.css','tracker.css','window.css'],'A later file may override an earlier one.');
+  assert.ok(watched.includes('compendiums'));
+  assert.deepEqual(added.map(row=>[row.name,row.styles]),['sheet.replace','combat.replace','tokens.addSection','settings.addSection']
+    .map(name=>[name,['styles.css','board.css','tracker.css']]));
   const first=new Lifetime(),reopened=new Lifetime();
   t.after(()=>first.close());t.after(()=>reopened.close());
   const firstSurface=createTranslator(moduleId,first),secondSurface=createTranslator(moduleId,reopened);
@@ -129,25 +124,12 @@ test('real system activation registers translations for mounts and reopening, th
   assert.throws(()=>i18n.t('longRest'),{code:'stale_context'});
 });
 
-test('the system detects an unsupported host before attempting assets or any translation fallback',async()=>{
-  let assetsRead=false;
-  const assets={json:async()=>{assetsRead=true;assert.fail('Unsupported host must fail before loading assets');}};
-  for(const context of [{},{i18n:{register(){}},api:{}},{api:{i18n:{t:key=>key}}}]){
-    await assert.rejects(()=>system.start({...context,assets}),/official Translator i18n API/);
-  }
-  assert.equal(assetsRead,false);
-});
-
-test('cancelled activation does not register catalogs, styles or listeners after its assets resolve',async()=>{
-  const controller=new AbortController();
-  let touched=false;
-  const unexpected=()=>{touched=true;};
-  const i18n={t:key=>key,register:unexpected};
-  await assert.rejects(()=>system.start({signal:controller.signal,i18n,
-    api:{i18n,events:{on:unexpected}},styles:{use:unexpected},
-    assets:{json:async()=>{controller.abort();return {locales:catalogs};}},
-  }),{code:'cancelled'});
-  assert.equal(touched,false);
+test('the package exports only setup, and a failed asset adds nothing to the table',async()=>{
+  assert.deepEqual(Object.keys(system),['setup']);
+  let registered=false;
+  const {api,added}=recording({i18n:{t:key=>key,has:()=>false,register(){registered=true;}},assets:{json:async()=>{throw Object.assign(new Error('not_found'),{code:'not_found'});}}});
+  await assert.rejects(()=>system.setup(api),{code:'not_found'});
+  assert.deepEqual(added,[]);assert.equal(registered,false);
 });
 
 test('module listeners follow locale events and catalog disposal without leaking after surface close',async t=>{
@@ -172,27 +154,22 @@ test('invalid translated placeholders are rejected atomically without replacing 
   assert.equal(i18n.t('inventoryTotals'),before);
 });
 
-test('the actual 5e modal helper protects translated UI and keeps user titles as text on every open',t=>{
-  locale('pt-BR');
-  const {life,i18n}=activation(t);i18n.register(catalogs);
-  class Element extends EventTarget{
-    constructor(tag){super();this.tagName=tag.toUpperCase();this.dataset={};this.attributes={};this.children=[];this.isConnected=true;}
-    setAttribute(key,value){this.attributes[key]=value;}
-    append(...nodes){this.children.push(...nodes);}
-    set innerHTML(_value){assert.fail('User titles must use textContent');}
-  }
-  const doc={activeElement:null,createElement:tag=>new Element(tag)};
-  const mounts=[];
-  const api={ui:{openModal:(element,options)=>{assert.deepEqual(options,{nested:true});element.close=()=>{element.isConnected=false;element.dispatchEvent(new Event('close'));};mounts.push(element);return element;}}};
-  const name='Fireball <img src=x> $& — Bola de Fogo';
-  for(let index=0;index<2;index++){
-    const modal=openModal(api,doc,name,life.signal,i18n.t('close'));
-    assert.equal(modal.tagName,'SECTION');
-    assert.equal(modal.attributes.translate,'no');
-    assert.equal(modal.attributes['aria-label'],name);
-    assert.equal(modal.children[0].textContent,name);
-    assert.equal(modal.children[0].children[0].attributes['aria-label'],catalogs['pt-BR'].close);
-    modal.close();
-  }
-  assert.equal(mounts.length,2);
+test('a window of the system keeps user titles as text and answers its content, its close and its focus return',async()=>{
+  const added=new Set(),opened=[];
+  const root=()=>Object.assign(new EventTarget(),{attributes:{},classList:{add:name=>added.add(name)},setAttribute(key,value){this.attributes[key]=value;}});
+  const api={signal:new AbortController().signal,screen:{modal(options){
+    const body=root(),handle={styles:[],closed:[],style(...given){this.styles=given;return this;},open(){this.focused=true;},update(changes){this.title=changes.title;},
+      close(force){this.closed.push(force);options.onClose();}};
+    options.render(body);opened.push({options,handle,body});return handle;}}};
+  const name='Fireball <img src=x> $& — Bola de Fogo',style={path:'styles.css'};
+  let focus=0,closes=0;const opener={isConnected:true,closest:()=>null,focus:()=>focus++},own=new AbortController();
+  const modal=openModal({api,styles:[style]},name,{signal:own.signal,opener,width:460}),[{options,handle,body}]=opened;
+  assert.equal(modal,body);assert.deepEqual([options.title,options.width],[name,460]);assert.deepEqual(handle.styles,[style]);
+  assert.ok(added.has('gw5-modal'));assert.equal(modal.attributes.translate,'no');
+  modal.addEventListener('close',()=>closes++);
+  modal.rename('Other');assert.equal(handle.title,'Other');modal.focus();assert.equal(handle.focused,true);
+  modal.close();await Promise.resolve();
+  assert.deepEqual([closes,focus,handle.closed],[1,1,[false]]);
+  openModal({api},name,{signal:own.signal,opener});own.abort();
+  assert.deepEqual(opened[1].handle.closed,[true],'The end of its sheet closes the window at once.');
 });

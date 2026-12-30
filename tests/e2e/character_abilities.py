@@ -283,7 +283,7 @@ def main():
                         expect(builder.get_by_role('button', name=labels['builderRollAbilities'], exact=True)).to_be_visible()
                     for width in (1440, 390):
                         page.set_viewport_size({'width': width, 'height': 1000 if width == 1440 else 844})
-                        builder.locator('[data-frame-action=reset]').click()
+                        page.locator('.gw-module-window [data-frame-action=reset]').click()
                         builder.locator('.gw5-builder-abilities').scroll_into_view_if_needed()
                         assert_no_overflow()
                         page.screenshot(path=str(args.output / f'{language}-{value}-{width}.png'), full_page=True)

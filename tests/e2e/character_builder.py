@@ -6,6 +6,8 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from waiting import close_window
+
 from i18n import CATALOGS, set_language
 
 
@@ -159,7 +161,7 @@ def main():
                 sheet.locator(f'[data-gw5-rest={kind}]').click()
                 rest = page.locator(f'.gw5-rest-modal[data-gw5-rest-modal={kind}]')
                 expect(rest).to_be_visible()
-                rest.locator('.gw5-close').click()
+                close_window(rest)
                 expect(rest).to_have_count(0)
                 assert_unchanged(actor, created)
             expect(sheet.locator('[data-gw5-character-action=create]')).to_have_count(0)

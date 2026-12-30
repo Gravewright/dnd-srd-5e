@@ -2,6 +2,7 @@ import {damageChoice,deriveActivities,findActivityItem} from './activities.js';
 import {rangeFeet} from './area-template.js';
 import {createActivityController} from './activity-controller.js';
 import {ACTION_COLLECTIONS,conditionGroups,creatureExcluded,creatureKind} from './monster-actions.js';
+import {openScene} from './host.js';
 import {continuesSpell,derive,legendaryUses,numeric,undecidedTraits} from './rules.js';
 
 const el=(doc,tag,cls,text)=>{const node=doc.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
@@ -11,12 +12,12 @@ const RAYS={beam:'spellBeam',dart:'spellDart'};
 // The host leaves the actor out of a token whose name is hidden from this member.
 const documentKeyOf=token=>token.actorId&&token.linkMode==='linked'?`actor-${encodeURIComponent(token.actorId)}`:`token-${encodeURIComponent(token.id)}`;
 
-export function createActivityUI(host,system,openModal){
+export function createActivityUI(host,system){
   const {api,signal,storage}=host,t=(key,args)=>api.i18n.t(key,args);
   const controller=createActivityController({api,storage,signal,t,onBind:(source,ended)=>void system.effectLinks?.watch(source,ended),derive:(data,view)=>derive(data,view.type||view.actorType,system.schemas[view.type||view.actorType]||system.schemas.character,data.rulesEdition||'2014')});
   const stopped=()=>signal?.aborted;
   const message=cause=>t(api.i18n.has(cause?.code)?cause.code:'activityError');
-  function modal(doc,title){const window=openModal(api,doc,title,signal,t('close'));window.classList.add('gw5-activity-modal');const body=el(doc,'div','gw5-modal-body');window.append(body);return {window,body};}
+  function modal(doc,title){const window=system.openModal(title);window.classList.add('gw5-activity-modal');const body=el(doc,'div','gw5-modal-body');window.append(body);return {window,body};}
   function select(doc,body,label,choices,value){const caption=t(label),wrap=el(doc,'label','gw5-field',caption),input=el(doc,'select');input.setAttribute('aria-label',caption);for(const [id,text]of choices){const option=el(doc,'option','',text);option.value=String(id);input.append(option);}input.value=String(value??choices[0]?.[0]??'');wrap.append(input);body.append(wrap);return input;}
   function check(doc,body,caption,checked=false){const wrap=el(doc,'label','gw5-checkbox',caption),input=el(doc,'input');input.type='checkbox';input.checked=checked;input.setAttribute('aria-label',caption);wrap.append(input);body.append(wrap);return input;}
   async function targetData(target){return (await api.actors.sheet(target.actorId,{tokenId:target.tokenId})).data;}
@@ -40,8 +41,9 @@ export function createActivityUI(host,system,openModal){
     await allowed(action);const results=await controller.results(action.id);if(stopped())return;
     attachMessages(action,doc,Object.values(results).map(result=>result?.message?.id).filter(Boolean));
   }
-  async function restore(doc,{surface=doc,restored=new Set()}={}){
-    const visible=new Set([...surface.querySelectorAll('article[data-message-id]')].map(row=>row.dataset.messageId).filter(id=>!restored.has(id)));
+  /** Actions of the messages on the screen, except those already brought back. */
+  async function restore(doc,{shown=system.chatRolls.shown(),restored=new Set()}={}){
+    const visible=new Set(shown.filter(id=>!restored.has(id)));
     if(!visible.size||stopped())return;
     const {entries}=await controller.history({limit:100,includeLegacy:false}),permissions=new Map();
     for(const action of entries){
@@ -73,7 +75,7 @@ export function createActivityUI(host,system,openModal){
   }
   async function context(source){
     const next={...source};
-    if(!next.sceneId){const maps=await api.maps.state();next.sceneId=host.context?.sceneId||api.context?.sceneId||maps.navigatingMapId||maps.activeMapId||null;}
+    next.sceneId||=await openScene(api);
     return next;
   }
   /** The native windows of these sheets, out of the way while somebody aims at the map. */
@@ -413,26 +415,20 @@ export function createActivityUI(host,system,openModal){
   function repeatButton(doc,effect,run){
     const save=effect.data.repeatSave,b=el(doc,'button','gw5-button',t('monsterRepeatSave',{dc:save.dc,ability:t('advancement.ability.'+save.ability)}));b.type='button';b.dataset.gw5Repeat=effect.data.conditionGroup;b.onclick=run;return b;
   }
-  function mount(block){
-    const doc=block.root.ownerDocument,notice=noticeFor(doc);
-    block.root.append(notice);
-    const parent=block.root.parentElement,surface=parent?.closest('#chat-panel')??parent;
-    const restored=new Set();let timer,signature='',running=false,rerun=false,disposed=false;
+  /** Bring the actions back as their messages appear, a few at a time. */
+  function follow(doc){
+    const restored=new Set();let timer,running=false,again=false;
     async function refresh(){
-      timer=null;if(disposed||stopped())return;
-      if(running){rerun=true;return;}
-      const next=[...surface.querySelectorAll('article[data-message-id]')].map(row=>row.dataset.messageId).join('|');
-      if(next===signature)return;signature=next;running=true;
-      try{await restore(doc,{surface,restored});}
-      catch(cause){signature='';if(!disposed&&!block.signal?.aborted&&block.root.isConnected)showError(notice,cause);}
-      finally{running=false;if(rerun){rerun=false;schedule();}}
+      timer=undefined;if(stopped())return;
+      if(running){again=true;return;}
+      running=true;
+      try{await restore(doc,{restored});}
+      catch(cause){if(!stopped())console.error(cause);}
+      finally{running=false;if(again){again=false;schedule();}}
     }
-    function schedule(){if(!disposed&&!timer)timer=doc.defaultView.setTimeout(refresh,100);}
-    const observer=surface?new doc.defaultView.MutationObserver(schedule):null;
-    observer?.observe(surface,{childList:true,subtree:true});
-    function release(){disposed=true;observer?.disconnect();if(timer)doc.defaultView.clearTimeout(timer);block.signal?.removeEventListener('abort',release);signal?.removeEventListener('abort',release);}
-    block.signal?.addEventListener('abort',release,{once:true});signal?.addEventListener('abort',release,{once:true});block.onDispose?.(release);
-    if(surface)schedule();
+    function schedule(){timer??=setTimeout(refresh,100);}
+    const release=system.chatRolls.follow(schedule);
+    signal?.addEventListener('abort',()=>{release();clearTimeout(timer);},{once:true});
   }
-  return {open,mount,restore,controller,attach,attachShared,context,modal,select,button,noticeFor,showError,repeatingEffects,repeatButton};
+  return {open,follow,restore,controller,attach,attachShared,context,modal,select,button,noticeFor,showError,repeatingEffects,repeatButton};
 }

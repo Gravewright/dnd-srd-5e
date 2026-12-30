@@ -1,9 +1,4 @@
 /* The player sheet and the stat block: one banner, fixed numbers and one scrolling panel. */
-.gw-window:is(.actor-directory__sheet,.token-sheet):has(.gw5-board):not(.gw-window--detached,.gw-window--minimized){
-  width:min(840px,calc(100vw - 32px));height:min(720px,calc(100dvh - 32px));left:max(16px,calc((100vw - 840px)/2));
-}
-.gw5-combat-sheet__body:has(.gw5-board){overflow:hidden;}
-.gw5-combat-sheet__body .gw5-board{height:min(720px,calc(100dvh - 90px));}
 .gw5-sheet.gw5-board{
   --gw5-rule:#c2a36a38;--gw5-bad:#d98a72;position:relative;display:flex;flex-direction:column;height:100%;padding:var(--space-0);
   overflow:hidden;background:#0a1315;font:13px/1.35 var(--gw5-font);

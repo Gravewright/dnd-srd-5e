@@ -63,21 +63,14 @@ export function mountEffectPresets({api,root,signal,source,system,onBusyChange,o
 }
 
 /** Sheets retain their existing standalone modal, using the same renderer. */
-export async function openEffectPresets({api,doc,signal,source,system,openModal}){
+export async function openEffectPresets({api,signal,source,system,openModal}){
   if(signal?.aborted)return null;
   const t=(key,args)=>api.i18n.t(key,args),window=openModal(t('effectPresets.title'));
   window.classList.add('gw5-effect-presets-modal');
-  const body=create(doc,'div','gw5-modal-body');window.append(body);
+  const body=create(window.ownerDocument,'div','gw5-modal-body');window.append(body);
   let binding;
-  const close=window.close.bind(window),abort=()=>window.close(true);
-  window.close=force=>force===true||!binding?.busy?close(force):false;
-  const cleanup=()=>{binding?.dispose();signal?.removeEventListener('abort',abort);};
-  window.addEventListener('close',cleanup,{once:true});
-  signal?.addEventListener('abort',abort,{once:true});
-  binding=mountEffectPresets({api,root:body,signal,source,system,onClose:()=>window.close(),onBusyChange:busy=>{
-    window.setAttribute('aria-busy',String(busy));
-    const closeControl=window.querySelector('.gw5-close');if(closeControl)closeControl.disabled=busy;
-  }});
-  if(signal?.aborted)abort();
+  window.canClose=()=>!binding?.busy;
+  window.addEventListener('close',()=>binding?.dispose(),{once:true});
+  binding=mountEffectPresets({api,root:body,signal,source,system,onClose:()=>window.close(),onBusyChange:busy=>window.setAttribute('aria-busy',String(busy))});
   await binding.ready;return window;
 }

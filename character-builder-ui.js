@@ -16,7 +16,7 @@ export function openLevelUp(options){return openBuilder({...options,mode:'level'
 
 function openBuilder({doc,t,modal,draft,edition=draft.rulesEdition||'2014',sources,signal,rollHitPoints,rollAbilityScores,onOpen,role='gm',canEdit=true,mode,normalize,choose=chooseAdvancement}){
   if(signal?.aborted)return Promise.resolve(null);
-  const original=structuredClone(draft),window=modal(t(mode==='create'?'builderTitle':'builderLevelTitle'));
+  const original=structuredClone(draft),window=modal(t(mode==='create'?'builderTitle':'builderLevelTitle'),{width:700});
   window.classList.add('gw5-character-builder');onOpen?.(window);
   const body=node(doc,'div','gw5-modal-body gw5-builder-body');window.append(body);
   return new Promise(resolve=>{

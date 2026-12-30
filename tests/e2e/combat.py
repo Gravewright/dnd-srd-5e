@@ -37,7 +37,7 @@ def start_fixture(root,output,archive,port,content=()):
     workspace=next(parent for parent in MODULE.parents if (parent/'manage.py').is_file())
     fixture=workspace/'data'/f'dc-{secrets.token_hex(4)}'
     process=subprocess.Popen([sys.executable,'-B','-X','utf8',str(Path(__file__).with_name('review_server.py')),
-        '--host-root',str(root),'--allow-current-host','--archive',str(archive),'--fixture',str(fixture),
+        '--host-root',str(root),'--archive',str(archive),'--fixture',str(fixture),
         '--seed',str(seed_file),'--port',str(port),*(part for book in content for part in ('--content-archive',str(book)))],cwd=output,stdout=log,stderr=log,
         env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','PYTHON_DOTENV_DISABLED':'1'})
     localhost=build_opener(ProxyHandler({}))
@@ -376,17 +376,17 @@ def smoke(seed,output,executable=None):
         assert actor(gm,seed['actor'])['data']['bars']['bar_1']['value']==15
         for bar in reader_tracker.locator('.gw-combat-bar').all():expect(bar).to_be_disabled()
         row=tracker.locator(f'[data-gw5-token-id="{seed["linkedToken"]}"]')
-        row.locator('.gw-combat-menu__trigger').click();action(gm.locator('body > .gw5-combat-menu'),'open-sheet').click()
-        sheet=gm.locator('.gw5-combat-sheet');expect(sheet.locator('.gw5-sheet')).to_be_visible(timeout=15000)
-        sheet.locator('.gw5-close').click();expect(sheet).to_have_count(0)
+        row.locator('.gw-combat-menu__trigger').click();action(gm.locator('.gw5-combat-layer > .gw5-combat-menu'),'open-sheet').click()
+        sheet=gm.locator('.token-sheet').filter(has=gm.locator('.gw5-character'));expect(sheet).to_be_visible(timeout=15000)
+        sheet.locator('[data-window=close]').click();expect(sheet).to_have_count(0)
         enemy=tracker.locator(f'[data-gw5-token-id="{seed["monsterToken"]}"]')
-        enemy.locator('.gw-combat-menu__trigger').click();action(gm.locator('body > .gw5-combat-menu'),'open-sheet').click()
-        monster_sheet=gm.locator('.gw5-combat-sheet');expect(monster_sheet.locator('.gw5-monster')).to_be_visible(timeout=15000)
+        enemy.locator('.gw-combat-menu__trigger').click();action(gm.locator('.gw5-combat-layer > .gw5-combat-menu'),'open-sheet').click()
+        monster_sheet=gm.locator('.token-sheet').filter(has=gm.locator('.gw5-monster'));expect(monster_sheet).to_be_visible(timeout=15000)
         monster_sheet.locator('[data-gw5-edit-mode]').click()
         name=monster_sheet.locator('[data-gw5-path="core.name"]');name.fill('Monster edit flushed on close')
         # Close immediately, before the autosave debounce; the existing native
         # modal flush contract must wait for this package sheet's pending save.
-        monster_sheet.locator('.gw5-close').click();expect(monster_sheet).to_have_count(0,timeout=15000)
+        monster_sheet.locator('[data-window=close]').click();expect(monster_sheet).to_have_count(0,timeout=15000)
         assert actor(gm,seed['monster'])['name']=='Monster edit flushed on close'
 
         tracker.screenshot(path=str(output/'tracker-desktop.png'))
@@ -413,7 +413,7 @@ def main():
     parser.add_argument('--benchmark',action='store_true')
     parser.add_argument('--browser-executable',type=Path)
     parser.add_argument('--port',type=int,default=30041);args=parser.parse_args()
-    root=host_root(args.host_root,allow_current=True)
+    root=host_root(args.host_root)
     output=(args.output or MODULE/'test-results'/'combat'/secrets.token_hex(8)).resolve();output.mkdir(parents=True,exist_ok=True)
     local_temp=output/'runtime'/'temp';local_cache=output/'runtime'/'cache'
     local_temp.mkdir(parents=True,exist_ok=True);local_cache.mkdir(parents=True,exist_ok=True)
